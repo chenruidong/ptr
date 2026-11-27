@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src 'sha256-Mf8XBYruSVvZ1i4CqkwhpeIElKBQSf+6RYoMpLPMLTE='; style-src 'sha256-wSvRDU5wbSZlhTyCPZcKUWyBWur3fMVg24HUxDH/v6w='">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Browse slides</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #faf9f5;
+  --ink: #192924;
+  --soft: #50605a;
+  --accent: #005a49;
+  --line: #c7d1c8;
+  font: 100%/1.55 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { width: min(100%, 51rem); margin: 0 auto; padding: clamp(1rem, 5vw, 3.75rem) clamp(1rem, 4vw, 2rem) 4rem; }
+h1, h2, p, figure, ul { margin: 0; }
+h1, h2 { font-family: Georgia, serif; font-weight: 500; text-wrap: balance; }
+h1 { font-size: clamp(2.1rem, 6vw, 4.5rem); line-height: 1.08; letter-spacing: -.035em; }
+h2 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
+h1, h2, p, a, label, li { overflow-wrap: anywhere; }
+a { color: var(--accent); text-underline-offset: .18em; text-decoration-thickness: .085em; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, select { cursor: pointer; }
+input, select, textarea { border: 1px solid #798b7e; border-radius: .38rem; background: white; padding: .65rem .75rem; min-width: 0; }
+input, select { min-height: 2.9rem; }
+:focus-visible { outline: 3px solid #007a65; outline-offset: 3px; }
+h1:focus { outline: none; }
+.button {
+  display: inline-flex; justify-content: center; align-items: center; gap: .5em;
+  border: 1px solid var(--accent); border-radius: .4rem; min-height: 2.85rem;
+  padding: .55rem 1.1rem; background: transparent; color: var(--accent);
+  font-weight: 630; text-align: center; text-decoration: none; line-height: 1.35;
+}
+.button:hover { background: #e2ece4; }
+.primary, .primary:hover { color: white; background: var(--accent); }
+.primary:hover { background: #03493c; }
+.meta, .subtitle, .hint, .figure-value { color: var(--soft); }
+.meta { font-size: .86rem; font-weight: 640; }
+.preview { margin-bottom: .65rem; color: #765423; }
+#home { padding-top: clamp(1.5rem, 8vh, 5rem); }
+.subtitle { margin-top: 1.2rem; max-width: 58ch; font-size: 1.12rem; }
+.home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin: 2rem 0; }
+.home-actions .button { min-width: 7rem; }
+#save-html { padding: .65rem .2rem; font-size: .94rem; }
+.references { border-top: 1px solid var(--line); padding-top: 1rem; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 1.2rem; }
+.references h2, .references h3 { font: 650 .94rem/1.5 system-ui, sans-serif; margin: 0; }
+.references ul { list-style: none; display: flex; flex-wrap: wrap; column-gap: 1rem; padding: 0; }
+.references a, .crumb a { display: inline-block; padding: .45rem 0; }
+.crumb { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .25rem .8rem; border-bottom: 1px solid var(--line); margin-bottom: clamp(1rem, 4vw, 2.2rem); padding-bottom: .55rem; }
+#slide-title { font-size: clamp(1.9rem, 5vw, 3.3rem); }
+#slide-caption { font-size: clamp(1.07rem, 2vw, 1.27rem); margin-top: 1rem; line-height: 1.6; white-space: pre-line; }
+figure { background: #edf3ec; border-radius: .55rem; padding: clamp(1rem, 4vw, 1.6rem); margin-top: 1.5rem; }
+.figure-row + .figure-row { margin-top: .95rem; }
+.figure-label { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 .65rem; font-weight: 610; }
+.figure-value { font-weight: 520; font-variant-numeric: tabular-nums; }
+progress { display: block; border: 0; width: 100%; height: .60rem; margin-top: .25rem; border-radius: .2rem; background: #cdd9ce; accent-color: var(--accent); overflow: hidden; }
+progress::-webkit-progress-bar { background: #cdd9ce; }
+progress::-webkit-progress-value { background: var(--accent); }
+progress::-moz-progress-bar { background: var(--accent); }
+#slide-sources, #slide-faq { margin-top: 1.2rem; }
+#slide-faq h2 { margin-bottom: .5rem; }
+summary { cursor: pointer; color: var(--accent); padding: .4rem 0; }
+details p { padding-bottom: .7rem; white-space: pre-line; }
+.slide-nav { margin: 1.6rem 0; display: flex; align-items: flex-end; flex-wrap: wrap; gap: .55rem; }
+.jump { flex: 1 1 11rem; min-width: 0; }
+.jump label { font-weight: 630; font-size: .85rem; }
+.jump select { display: block; width: 100%; text-overflow: ellipsis; }
+.slide-nav a[aria-disabled="true"] { border-color: var(--line); color: var(--soft); background: transparent; }
+section.search-box { border-top: 1px solid var(--line); padding-top: 1.3rem; }
+#search-heading { margin-bottom: .9rem; }
+.search-fields { display: flex; gap: .55rem; flex-wrap: wrap; margin-top: .6rem; }
+.search-fields input { flex: 1 1 12rem; }
+.search-fields button { flex: 0 1 auto; }
+.hint { font-size: .92rem; margin-top: .55rem; }
+.copy { margin-top: .85rem; }
+#copy-text { display: block; width: 100%; margin-top: .55rem; }
+#hits { list-style: none; padding: 0; }
+#hits li { border-top: 1px solid var(--line); padding: .8rem 0; }
+#hits a { font-weight: 650; }
+#hits p { color: var(--soft); margin-top: .2rem; }
+#result-status { font-weight: 630; margin-top: 1.15rem; }
+#result-status:not(:empty) { margin-bottom: .45rem; }
+@media (max-width: 32rem) {
+  .slide-nav { display: grid; grid-template-columns: 1fr 1fr; }
+  .jump { grid-column: 1 / -1; grid-row: 1; }
+  .search-fields { display: grid; grid-template-columns: 1fr; }
+  .search-fields input, .search-fields button { width: 100%; }
+}
+</style>
+</head>
+<body>
+<main>
+<noscript>Enable JavaScript to browse and search this saved deck.</noscript>
+<section id="home" hidden>
+  <h1 id="deck-title" tabindex="-1"></h1>
+  <p id="deck-subtitle" class="subtitle"></p>
+  <nav class="home-actions" aria-label="Deck actions">
+    <a id="browse" class="button primary">Browse</a>
+    <a class="button" href="#search">Search</a>
+    <span id="slide-count" class="meta"></span>
+    <a id="save-html" download="mit-boost-audience.html" referrerpolicy="no-referrer" hidden>Save HTML</a>
+  </nav>
+  <section class="references" aria-labelledby="refs-heading">
+    <h2 id="refs-heading">References</h2>
+    <ul id="home-refs"></ul>
+    <p id="no-refs" class="hint" hidden>No public sources listed.</p>
+  </section>
+</section>
+<div id="reader" hidden>
+  <nav class="crumb" aria-label="Deck navigation"><a href="#home">Start</a><span id="position" class="meta"></span></nav>
+  <p id="reader-preview" class="meta preview" hidden>Synthetic preview</p>
+  <article id="slide" hidden>
+    <h1 id="slide-title" tabindex="-1"></h1>
+    <figure id="figure" aria-labelledby="slide-title" hidden></figure>
+    <p id="slide-caption"></p>
+    <section id="slide-sources" class="references" aria-labelledby="source-heading" hidden>
+      <h2 id="source-heading">Sources</h2>
+      <ul id="source-list"></ul>
+    </section>
+    <section id="slide-faq" aria-labelledby="faq-heading" hidden>
+      <h2 id="faq-heading">Questions and answers</h2>
+      <div id="faq-list"></div>
+    </section>
+    <nav class="slide-nav" aria-label="Slide navigation">
+      <a id="prev" class="button">Previous</a>
+      <div class="jump"><label for="jump">Jump to slide</label><select id="jump"></select></div>
+      <a id="next" class="button">Next</a>
+    </nav>
+  </article>
+  <h1 id="search-title" tabindex="-1" hidden>Search slides</h1>
+  <section id="search-box" aria-labelledby="search-heading">
+    <h2 id="search-heading"><label for="query">Ask about this slide</label></h2>
+    <form id="search-form" role="search">
+      <div class="search-fields">
+        <input id="query" type="search" autocomplete="off" spellcheck="false" aria-describedby="search-help" placeholder="Enter a question or keywords">
+        <button class="button primary" type="submit">Search slides</button>
+      </div>
+      <p id="search-help" class="hint">Search this saved deck for matching slides and excerpts.</p>
+    </form>
+    <button id="copy" class="button copy" type="button">Copy question + slide context</button>
+    <p id="copy-status" role="status" class="hint"></p>
+    <textarea id="copy-text" aria-label="Question and slide context" readonly rows="7" hidden></textarea>
+    <p id="result-status" role="status"></p>
+    <ol id="hits" aria-label="Matching slides"></ol>
+  </section>
+</div>
+</main>
+<script type="application/json" id="deck-data">{"title":"Designing a talk with AI","subtitle":"Synthetic preview for MIT BOOST on December 9, 2026. Explore the talk’s sequence through a fictional garden wayfinding study. All counts are invented.","preview":true,"references":[{"label":"How to Speak · MIT","url":"https://ocw.mit.edu/courses/res-tll-005-how-to-speak-january-iap-2018/"},{"label":"Complex images · W3C","url":"https://www.w3.org/WAI/tutorials/images/complex/"},{"label":"Headings · W3C","url":"https://www.w3.org/WAI/tutorials/page-structure/headings/"}],"slides":[{"number":1,"title":"Can the audience find the greenhouse?","caption":"Imagine a garden with a fork in the path. Which sign helps visitors find the greenhouse? We’ll use that fictional question to build a talk with AI.","figure":null,"sources":[],"faq":[]},{"number":2,"title":"One label changes in four places","caption":"Suppose the garden calls the building a glasshouse. The plot, caption, title and handout each need the same edit. Finding all four can take longer than choosing the word.","figure":null,"sources":[],"faq":[]},{"number":3,"title":"What would a visitor remember?","caption":"Cover the chart and try explaining the slide to a friend. If you remember the garden’s name but forget which sign helped people turn, revise the slide around that choice.","figure":null,"sources":["How to Speak · MIT"],"faq":[]},{"number":4,"title":"A missing arrow and a missing point","caption":"A label can disappear when you resize a figure. A claim can also disappear inside a paragraph. The first problem calls for a layout check. The second needs a writer.","figure":null,"sources":[],"faq":[]},{"number":5,"title":"Try three things on one chart","caption":"Pick a rule your slide should follow, rebuild the figure after one edit, then rehearse with someone who has never visited the garden.","figure":null,"sources":[],"faq":[]},{"number":6,"title":"Give the checker one concrete rule","caption":"Write down what a reader needs to recover from this chart. Our rule says that each bar needs the name of its sign, its value and its unit.","figure":null,"sources":["Complex images · W3C"],"faq":[]},{"number":7,"title":"Put the words where people need them","caption":"Label the two bars “Leaf symbol” and “Leaf + arrow.” Give the page a heading that names the comparison. A reader can then identify the slide by its heading alone.","figure":null,"sources":["Headings · W3C"],"faq":[]},{"number":8,"title":"Which details belong on this slide?","caption":"Garden staff designing new signs may want the dimensions of the arrow. Visitors choosing a path need to see its direction. The same question can justify different amounts of detail.","figure":null,"sources":[],"faq":[]},{"number":9,"title":"Give the garden map some room","caption":"A wide banner takes space away from the fork in the path. Shrink the banner, enlarge the fork and check whether someone at the back could tell which way the arrow points.","figure":null,"sources":[],"faq":[]},{"number":10,"title":"Run the same check after each edit","caption":"Suppose the first draft labels a bar with just “85.” A simple check can flag the missing percent sign every time the chart is rebuilt. You decide what the number means.","figure":null,"sources":[],"faq":[]},{"number":11,"title":"Find the comparison buried in a paragraph","caption":"A draft describes the entrance, the weather and the visitors before naming either sign. Underline the words that compare the signs. Move them to the start of the caption.","figure":null,"sources":[],"faq":[]},{"number":12,"title":"More visitors turned toward the greenhouse","caption":"In this invented example, 12 of 20 visitors with the leaf symbol took the intended turn. With an arrow added, 17 of 20 did. The bars show the share taking that turn.","figure":{"kind":"bars","labels":["Leaf symbol","Leaf + arrow"],"values":[60,85],"unit":"%"},"sources":["Complex images · W3C"],"faq":[]},{"number":13,"title":"Trace the journey of one correction","caption":"If “Leaf + arrow” becomes “Leaf with arrow,” where does the new label go? Follow it from the table through the chart and into the caption. Each manual copy adds a place to check.","figure":null,"sources":[],"faq":[]},{"number":14,"title":"Point to the mark you want to change","caption":"Try an edit request precise enough to verify by eye. “Keep the leaf bar first. Put the percent next to each bar, so I can read the values on my phone.”","figure":{"kind":"bars","labels":["Leaf symbol","Leaf + arrow"],"values":[60,85],"unit":"%"},"sources":[],"faq":[]},{"number":15,"title":"Ask for a new view of the same counts","caption":"A gardener asks how often people missed the turn. Subtract each success rate from 100%. In the fictional example the missed-turn rates become 40% with the leaf and 15% with the arrow.","figure":{"kind":"bars","labels":["Leaf symbol","Leaf + arrow"],"values":[40,15],"unit":"%"},"sources":[],"faq":[]},{"number":16,"title":"How often will you change this chart?","caption":"A hand-drawn arrow might take a minute to place. A chart template takes time to set up, then gives you the same labels and scale each time the counts change.","figure":null,"sources":[],"faq":[]},{"number":17,"title":"From a table to a checked slide","caption":"Start with the two counts in a table. Build the bars from that table. Read the caption back against the counts. Those three steps make it easier to spot a stale number after an edit.","figure":null,"sources":[],"faq":[]},{"number":18,"title":"Would the same recipe work at a museum?","caption":"Imagine a second team guiding visitors to a gallery. They can reuse the table, chart and caption recipe. The new destination and visitor counts belong to their own example.","figure":null,"sources":[],"faq":[]},{"number":19,"title":"Rehearse with a first-time visitor","caption":"Ask a practice listener, human or AI, what “intended turn” means. If they cannot tell, say where the path leads before showing the percentages. That gives the chart a question to answer.","figure":null,"sources":["How to Speak · MIT"],"faq":[]},{"number":20,"title":"Which choices belong to the author?","caption":"A checker can tell whether the chart has units. You decide whether to begin with a map of the garden or a story about a visitor. Read each opening aloud before you choose.","figure":null,"sources":["How to Speak · MIT"],"faq":[]},{"number":21,"title":"What changes when a second view is cheap?","caption":"An audience still needs time to read the first chart. If someone asks about poor light, you can prepare a second view for that question and leave the first comparison simple.","figure":null,"sources":[],"faq":[]},{"number":22,"title":"The handout can come from the same table","caption":"The slide on the screen and the figure in a saved HTML file can use the same counts. A reader can select the words “Leaf + arrow” and return to the comparison later.","figure":null,"sources":[],"faq":[]},{"number":23,"title":"Does the arrow still help in dim light?","caption":"Here is the dim-light subset of our invented garden example. Four of ten visitors followed the leaf symbol to the greenhouse. Eight of ten did so with the added arrow.","figure":{"kind":"bars","labels":["Leaf in dim light","Leaf + arrow in dim light"],"values":[40,80],"unit":"%"},"sources":["Complex images · W3C"],"faq":[]},{"number":24,"title":"Let the room choose a path through a maze","caption":"Imagine guiding a group through a garden maze. At the fork, invite everyone to choose left or right together. A static recap can preserve the decision point for someone reading afterward.","figure":null,"sources":[],"faq":[]},{"number":25,"title":"Audit the figure in front of you","caption":"Read the caption, then recover the two rates without relying on color. A useful audit asks whether each label names a sign, whether each value has a unit and whether the caption explains the destination.","figure":{"kind":"bars","labels":["Leaf symbol","Leaf + arrow"],"values":[60,85],"unit":"%"},"sources":["Complex images · W3C"],"faq":[]},{"number":26,"title":"Take one slide back to your desk","caption":"Write a check for it, rebuild its figure from one source and rehearse the explanation with a new listener. Which of those steps would have changed your last presentation?","figure":null,"sources":["How to Speak · MIT"],"faq":[]}]}</script>
+<script>
+'use strict';
+const deck = JSON.parse(document.getElementById('deck-data').textContent);
+const byId = id => document.getElementById(id);
+const slideURL = slide => '#slide-' + slide.number;
+const refs = new Map(deck.references.map(ref => [ref.label, ref]));
+const byNumber = new Map(deck.slides.map((slide, index) => [String(slide.number), index]));
+let current = null;
+// Questions and search results live only in this open tab.
+const submittedByRoute = new Map();
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function showRefs(list, sources) {
+  list.replaceChildren();
+  for (const ref of sources) {
+    const link = element('a', ref.label);
+    link.href = ref.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const item = element('li');
+    item.append(link);
+    list.append(item);
+  }
+}
+
+function setNeighbor(id, slide) {
+  const link = byId(id);
+  if (slide) {
+    link.href = slideURL(slide);
+    link.removeAttribute('aria-disabled');
+  } else {
+    link.removeAttribute('href');
+    link.setAttribute('aria-disabled', 'true');
+  }
+}
+
+function showSlide(index) {
+  current = deck.slides[index];
+  byId('slide-title').textContent = current.title;
+  byId('slide-caption').textContent = current.caption;
+  byId('position').textContent = 'Slide ' + current.number + ' of ' + deck.slides.length;
+  const figure = byId('figure');
+  figure.replaceChildren();
+  figure.hidden = !current.figure;
+  if (current.figure) {
+    const { labels, values, unit } = current.figure;
+    labels.forEach((name, i) => {
+      const row = element('div');
+      row.className = 'figure-row';
+      const label = element('div');
+      label.className = 'figure-label';
+      const value = element('span', formatValue(values[i], unit));
+      value.className = 'figure-value';
+      label.append(element('span', name), value);
+      const bar = element('progress');
+      bar.max = 100;
+      bar.value = values[i];
+      bar.setAttribute('aria-hidden', 'true');
+      row.append(label, bar);
+      figure.append(row);
+    });
+  }
+  byId('slide-sources').hidden = current.sources.length === 0;
+  showRefs(byId('source-list'), current.sources.map(label => refs.get(label)));
+  byId('slide-faq').hidden = current.faq.length === 0;
+  byId('faq-list').replaceChildren();
+  for (const entry of current.faq) {
+    const details = element('details');
+    details.append(element('summary', entry.question), element('p', entry.answer));
+    byId('faq-list').append(details);
+  }
+  setNeighbor('prev', deck.slides[index - 1]);
+  setNeighbor('next', deck.slides[index + 1]);
+  byId('jump').value = String(current.number);
+}
+
+function formatValue(value, unit) {
+  return String(value) + (unit && unit !== '%' ? ' ' : '') + unit;
+}
+
+function clearCopy() {
+  byId('copy-status').textContent = '';
+  byId('copy-text').hidden = true;
+  byId('copy-text').value = '';
+}
+
+function route(focus = true) {
+  const hash = location.hash;
+  const index = hash.startsWith('#slide-') ? byNumber.get(hash.slice(7)) : undefined;
+  const isSlide = index !== undefined;
+  const isSearch = hash === '#search';
+  const home = !isSlide && !isSearch;
+  current = null;
+  clearCopy();
+  byId('home').hidden = !home;
+  byId('reader').hidden = home;
+  byId('slide').hidden = !isSlide;
+  byId('search-title').hidden = !isSearch;
+  byId('search-heading').querySelector('label').textContent = isSlide ? 'Ask about this slide' : 'Question or keywords';
+  byId('search-box').className = isSlide ? 'search-box' : '';
+  byId('copy').hidden = !isSlide;
+  if (isSlide) showSlide(index);
+  else byId('position').textContent = '';
+  const title = byId(isSlide ? 'slide-title' : isSearch ? 'search-title' : 'deck-title');
+  document.title = home ? deck.title : title.textContent + ' · ' + deck.title;
+  byId('hits').replaceChildren();
+  byId('result-status').textContent = '';
+  if (!home && submittedByRoute.has(hash)) {
+    byId('query').value = submittedByRoute.get(hash);
+    search();
+  }
+  if (focus) {
+    title.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+
+const stopWords = new Set(('a an and any are as at be about by can could did do does for from had has have how i in into is it its me my of on or our please show slide slides tell than that the their there these they this to us was we were what when where which who why will with would you').split(' '));
+function words(text) {
+  const tokens = text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  return tokens.filter(word => !stopWords.has(word)).map(word =>
+    word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word
+  );
+}
+
+function fields(slide) {
+  const entries = [slide.caption, ...slide.faq.map(entry => entry.question + ' — ' + entry.answer)];
+  for (const label of slide.sources) entries.push(label + ' · ' + refs.get(label).url);
+  return [...entries, slide.title];
+}
+
+function matchSlide(slide, terms, namedSlide) {
+  let best = '';
+  let bestScore = 0;
+  const matched = new Set();
+  for (const field of fields(slide)) {
+    const tokens = new Set(words(field));
+    const hits = terms.filter(term => tokens.has(term));
+    for (const term of hits) matched.add(term);
+    if (hits.length > bestScore) {
+      bestScore = hits.length;
+      best = field;
+    }
+  }
+  const direct = namedSlide === String(slide.number);
+  if (!matched.size && !direct) return null;
+  const titleTerms = new Set(words(slide.title));
+  const score = (direct ? 1000 : 0) + matched.size * 10 + bestScore + terms.filter(term => titleTerms.has(term)).length;
+  return { slide, excerpt: best || slide.caption || slide.title, score };
+}
+
+function excerpt(text, terms) {
+  if (text.length <= 240) return text;
+  const match = Array.from(text.matchAll(/[\p{L}\p{N}]+/gu)).find(hit => words(hit[0]).some(word => terms.includes(word)));
+  const roughStart = Math.max(0, (match ? match.index : 0) - 55);
+  const space = text.indexOf(' ', roughStart);
+  const start = roughStart && space >= roughStart && space < roughStart + 30 ? space + 1 : roughStart;
+  const end = Math.min(text.length, start + 230);
+  return (start ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '');
+}
+
+function search() {
+  const query = byId('query').value.trim();
+  submittedByRoute.set(location.hash, query);
+  const list = byId('hits');
+  list.replaceChildren();
+  if (!query) {
+    byId('result-status').textContent = 'Enter a question or keywords to search.';
+    return;
+  }
+  const terms = [...new Set(words(query))];
+  const namedSlide = /(?:\bslide\s+|^)#?(\d+)\b/i.exec(query)?.[1];
+  const matches = deck.slides.map(slide => matchSlide(slide, terms, namedSlide)).filter(Boolean)
+    .sort((a, b) => b.score - a.score || a.slide.number - b.slide.number);
+  byId('result-status').textContent = matches.length ? matches.length + (matches.length === 1 ? ' matching slide' : ' matching slides') : 'No match in this deck.';
+  for (const match of matches) {
+    const { slide } = match;
+    const link = element('a', 'Slide ' + slide.number + ' · ' + slide.title);
+    link.href = slideURL(slide);
+    link.addEventListener('click', event => {
+      if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (location.hash === slideURL(slide)) {
+        byId('slide-title').focus();
+        return;
+      }
+      // Keep the selected question available for copying on the matching slide.
+      submittedByRoute.delete(slideURL(slide));
+    });
+    const item = element('li');
+    item.append(link, element('p', excerpt(match.excerpt, terms)));
+    list.append(item);
+  }
+}
+
+async function copyQuestion() {
+  clearCopy();
+  const question = byId('query').value.trim();
+  if (!question) {
+    byId('copy-status').textContent = 'Enter a question to copy with this slide.';
+    byId('query').focus();
+    return;
+  }
+  const slide = current;
+  const context = (deck.preview ? 'Synthetic preview · ' : '') + 'Slide ' + slide.number + ' · ' + slide.title;
+  const parts = [question, context, slide.caption];
+  if (slide.figure) {
+    const { labels, values, unit } = slide.figure;
+    parts.push(labels.map((label, i) => label + ' — ' + formatValue(values[i], unit)).join('\n'));
+  }
+  for (const label of slide.sources) parts.push(label + ' — ' + refs.get(label).url);
+  const text = parts.filter(Boolean).join('\n\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    if (current === slide) byId('copy-status').textContent = 'Copied. Paste into an assistant of your choice.';
+  } catch {
+    if (current !== slide) return;
+    const area = byId('copy-text');
+    area.value = text;
+    area.hidden = false;
+    area.focus();
+    area.select();
+    byId('copy-status').textContent = 'Select and copy this text, then paste wherever you choose.';
+  }
+}
+
+byId('deck-title').textContent = deck.title;
+byId('deck-subtitle').textContent = deck.subtitle;
+byId('reader-preview').hidden = !deck.preview;
+if (location.protocol === 'http:' || location.protocol === 'https:') {
+  const save = byId('save-html');
+  save.href = location.origin + location.pathname;
+  save.hidden = false;
+}
+byId('slide-count').textContent = deck.slides.length + (deck.slides.length === 1 ? ' slide' : ' slides');
+byId('browse').href = slideURL(deck.slides[0]);
+byId('no-refs').hidden = deck.references.length > 0;
+showRefs(byId('home-refs'), deck.references);
+for (const slide of deck.slides) byId('jump').add(new Option(slide.number + ' · ' + slide.title, slide.number));
+byId('jump').addEventListener('change', event => { location.hash = 'slide-' + event.target.value; });
+byId('search-form').addEventListener('submit', event => {
+  event.preventDefault();
+  search();
+});
+byId('query').addEventListener('input', () => {
+  submittedByRoute.delete(location.hash);
+  clearCopy();
+  byId('hits').replaceChildren();
+  byId('result-status').textContent = '';
+});
+byId('copy').addEventListener('click', copyQuestion);
+window.addEventListener('hashchange', () => route());
+window.addEventListener('keydown', event => {
+  if (!current || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.target.closest('input, textarea, select, button, summary, [contenteditable]')) return;
+  const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (!direction) return;
+  event.preventDefault();
+  const target = deck.slides[byNumber.get(String(current.number)) + direction];
+  if (target) location.hash = slideURL(target);
+});
+route(false);
+</script>
+</body>
+</html>

@@ -376,6 +376,18 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname.startsWith('/decks/')) {
+    // A local rehearsal may already supply its own participant page in decks/.
+    if (url.pathname === '/decks/boost-audience.html' ||
+        (url.pathname === '/decks/join.html' && !fs.existsSync(path.join(DECKS_DIR, 'join.html')))) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { 'Allow': 'GET, HEAD' });
+        res.end();
+        return;
+      }
+      const page = url.pathname === '/decks/join.html' ? 'cloudflare-worker/join.html' : 'audience/export/index.html';
+      sendFile(res, path.join(__dirname, page), 'text/html; charset=utf-8');
+      return;
+    }
     const rawName = decodeURIComponent(url.pathname.slice('/decks/'.length));
     const safeName = path.basename(rawName);
     if (!safeName.endsWith('.html') || safeName !== rawName) {

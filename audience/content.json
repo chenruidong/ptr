@@ -1,0 +1,302 @@
+{
+  "title": "Designing a talk with AI",
+  "subtitle": "Synthetic preview for MIT BOOST on December 9, 2026. Explore the talk’s sequence through a fictional garden wayfinding study. All counts are invented.",
+  "preview": true,
+  "references": [
+    {
+      "label": "How to Speak · MIT",
+      "url": "https://ocw.mit.edu/courses/res-tll-005-how-to-speak-january-iap-2018/"
+    },
+    {
+      "label": "Complex images · W3C",
+      "url": "https://www.w3.org/WAI/tutorials/images/complex/"
+    },
+    {
+      "label": "Headings · W3C",
+      "url": "https://www.w3.org/WAI/tutorials/page-structure/headings/"
+    }
+  ],
+  "slides": [
+    {
+      "number": 1,
+      "title": "Can the audience find the greenhouse?",
+      "caption": "Imagine a garden with a fork in the path. Which sign helps visitors find the greenhouse? We’ll use that fictional question to build a talk with AI.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 2,
+      "title": "One label changes in four places",
+      "caption": "Suppose the garden calls the building a glasshouse. The plot, caption, title and handout each need the same edit. Finding all four can take longer than choosing the word.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 3,
+      "title": "What would a visitor remember?",
+      "caption": "Cover the chart and try explaining the slide to a friend. If you remember the garden’s name but forget which sign helped people turn, revise the slide around that choice.",
+      "figure": null,
+      "sources": [
+        "How to Speak · MIT"
+      ],
+      "faq": []
+    },
+    {
+      "number": 4,
+      "title": "A missing arrow and a missing point",
+      "caption": "A label can disappear when you resize a figure. A claim can also disappear inside a paragraph. The first problem calls for a layout check. The second needs a writer.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 5,
+      "title": "Try three things on one chart",
+      "caption": "Pick a rule your slide should follow, rebuild the figure after one edit, then rehearse with someone who has never visited the garden.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 6,
+      "title": "Give the checker one concrete rule",
+      "caption": "Write down what a reader needs to recover from this chart. Our rule says that each bar needs the name of its sign, its value and its unit.",
+      "figure": null,
+      "sources": [
+        "Complex images · W3C"
+      ],
+      "faq": []
+    },
+    {
+      "number": 7,
+      "title": "Put the words where people need them",
+      "caption": "Label the two bars “Leaf symbol” and “Leaf + arrow.” Give the page a heading that names the comparison. A reader can then identify the slide by its heading alone.",
+      "figure": null,
+      "sources": [
+        "Headings · W3C"
+      ],
+      "faq": []
+    },
+    {
+      "number": 8,
+      "title": "Which details belong on this slide?",
+      "caption": "Garden staff designing new signs may want the dimensions of the arrow. Visitors choosing a path need to see its direction. The same question can justify different amounts of detail.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 9,
+      "title": "Give the garden map some room",
+      "caption": "A wide banner takes space away from the fork in the path. Shrink the banner, enlarge the fork and check whether someone at the back could tell which way the arrow points.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 10,
+      "title": "Run the same check after each edit",
+      "caption": "Suppose the first draft labels a bar with just “85.” A simple check can flag the missing percent sign every time the chart is rebuilt. You decide what the number means.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 11,
+      "title": "Find the comparison buried in a paragraph",
+      "caption": "A draft describes the entrance, the weather and the visitors before naming either sign. Underline the words that compare the signs. Move them to the start of the caption.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 12,
+      "title": "More visitors turned toward the greenhouse",
+      "caption": "In this invented example, 12 of 20 visitors with the leaf symbol took the intended turn. With an arrow added, 17 of 20 did. The bars show the share taking that turn.",
+      "figure": {
+        "kind": "bars",
+        "labels": [
+          "Leaf symbol",
+          "Leaf + arrow"
+        ],
+        "values": [
+          60,
+          85
+        ],
+        "unit": "%"
+      },
+      "sources": [
+        "Complex images · W3C"
+      ],
+      "faq": []
+    },
+    {
+      "number": 13,
+      "title": "Trace the journey of one correction",
+      "caption": "If “Leaf + arrow” becomes “Leaf with arrow,” where does the new label go? Follow it from the table through the chart and into the caption. Each manual copy adds a place to check.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 14,
+      "title": "Point to the mark you want to change",
+      "caption": "Try an edit request precise enough to verify by eye. “Keep the leaf bar first. Put the percent next to each bar, so I can read the values on my phone.”",
+      "figure": {
+        "kind": "bars",
+        "labels": [
+          "Leaf symbol",
+          "Leaf + arrow"
+        ],
+        "values": [
+          60,
+          85
+        ],
+        "unit": "%"
+      },
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 15,
+      "title": "Ask for a new view of the same counts",
+      "caption": "A gardener asks how often people missed the turn. Subtract each success rate from 100%. In the fictional example the missed-turn rates become 40% with the leaf and 15% with the arrow.",
+      "figure": {
+        "kind": "bars",
+        "labels": [
+          "Leaf symbol",
+          "Leaf + arrow"
+        ],
+        "values": [
+          40,
+          15
+        ],
+        "unit": "%"
+      },
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 16,
+      "title": "How often will you change this chart?",
+      "caption": "A hand-drawn arrow might take a minute to place. A chart template takes time to set up, then gives you the same labels and scale each time the counts change.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 17,
+      "title": "From a table to a checked slide",
+      "caption": "Start with the two counts in a table. Build the bars from that table. Read the caption back against the counts. Those three steps make it easier to spot a stale number after an edit.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 18,
+      "title": "Would the same recipe work at a museum?",
+      "caption": "Imagine a second team guiding visitors to a gallery. They can reuse the table, chart and caption recipe. The new destination and visitor counts belong to their own example.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 19,
+      "title": "Rehearse with a first-time visitor",
+      "caption": "Ask a practice listener, human or AI, what “intended turn” means. If they cannot tell, say where the path leads before showing the percentages. That gives the chart a question to answer.",
+      "figure": null,
+      "sources": [
+        "How to Speak · MIT"
+      ],
+      "faq": []
+    },
+    {
+      "number": 20,
+      "title": "Which choices belong to the author?",
+      "caption": "A checker can tell whether the chart has units. You decide whether to begin with a map of the garden or a story about a visitor. Read each opening aloud before you choose.",
+      "figure": null,
+      "sources": [
+        "How to Speak · MIT"
+      ],
+      "faq": []
+    },
+    {
+      "number": 21,
+      "title": "What changes when a second view is cheap?",
+      "caption": "An audience still needs time to read the first chart. If someone asks about poor light, you can prepare a second view for that question and leave the first comparison simple.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 22,
+      "title": "The handout can come from the same table",
+      "caption": "The slide on the screen and the figure in a saved HTML file can use the same counts. A reader can select the words “Leaf + arrow” and return to the comparison later.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 23,
+      "title": "Does the arrow still help in dim light?",
+      "caption": "Here is the dim-light subset of our invented garden example. Four of ten visitors followed the leaf symbol to the greenhouse. Eight of ten did so with the added arrow.",
+      "figure": {
+        "kind": "bars",
+        "labels": [
+          "Leaf in dim light",
+          "Leaf + arrow in dim light"
+        ],
+        "values": [
+          40,
+          80
+        ],
+        "unit": "%"
+      },
+      "sources": [
+        "Complex images · W3C"
+      ],
+      "faq": []
+    },
+    {
+      "number": 24,
+      "title": "Let the room choose a path through a maze",
+      "caption": "Imagine guiding a group through a garden maze. At the fork, invite everyone to choose left or right together. A static recap can preserve the decision point for someone reading afterward.",
+      "figure": null,
+      "sources": [],
+      "faq": []
+    },
+    {
+      "number": 25,
+      "title": "Audit the figure in front of you",
+      "caption": "Read the caption, then recover the two rates without relying on color. A useful audit asks whether each label names a sign, whether each value has a unit and whether the caption explains the destination.",
+      "figure": {
+        "kind": "bars",
+        "labels": [
+          "Leaf symbol",
+          "Leaf + arrow"
+        ],
+        "values": [
+          60,
+          85
+        ],
+        "unit": "%"
+      },
+      "sources": [
+        "Complex images · W3C"
+      ],
+      "faq": []
+    },
+    {
+      "number": 26,
+      "title": "Take one slide back to your desk",
+      "caption": "Write a check for it, rebuild its figure from one source and rehearse the explanation with a new listener. Which of those steps would have changed your last presentation?",
+      "figure": null,
+      "sources": [
+        "How to Speak · MIT"
+      ],
+      "faq": []
+    }
+  ]
+}

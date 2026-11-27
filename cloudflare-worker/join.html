@@ -47,6 +47,7 @@
 .participant .p-swatch::after {content:""; display:block; width:26px; height:26px; background:var(--swatch); border-radius:50%}
 .participant .p-swatch[aria-pressed="true"] {border-color:var(--swatch)}
 .participant .p-feedback {min-height:1.5em; margin:18px 0 0; font-size:.94rem}
+.participant .p-browse {display:inline-flex; align-items:center; min-height:44px; color:var(--accent); font-weight:700}
 .participant .p-keyhelp {display:none; font-size:.8rem}
 .participant .p-draw:focus-within .p-keyhelp {display:block}
 .participant[data-activity="joystick"] {
@@ -82,6 +83,8 @@
 </style>
 </head>
 <body><main id="join"></main>
+<template id="boost-browse"><a class="p-browse" href="/decks/boost-audience.html" target="_blank"
+  rel="noopener noreferrer" referrerpolicy="no-referrer">Browse slides</a></template>
 <script id="participant-ui">
 (() => {
   const palette = new Map([['#166862','Teal'],['#b84d2f','Clay'],['#445bbb','Blue'],['#333333','Charcoal']]);
@@ -445,6 +448,21 @@
     if (socket?.readyState !== WebSocket.OPEN || !decks || !receivedState) return false;
     try { socket.send(JSON.stringify(msg)); return true; } catch { return false; }
   }});
+  const browse = document.getElementById('boost-browse').content.firstElementChild;
+  // Existing talk invitations carry a room but no deck ID. Recognize the public
+  // activity sent by slide 23 or 24, then keep the fixed link for this tab.
+  function matchesBoostActivity(key, activity) {
+    if (!activity || typeof key !== 'string') return false;
+    if ((key === 'plot-view' && activity.kind === 'vote') ||
+        (key === 'plot-view-result' && activity.kind === 'result')) {
+      const expected = ['Individual subjects (n = 12)', 'Control condition (no switch)', 'Trial-5 cued advantage'];
+      return Array.isArray(activity.options) && activity.options.length === expected.length &&
+        expected.every((label, i) => activity.options[i] === label);
+    }
+    return (/^talk-maze-joystick-\d+$/.test(key) && activity.kind === 'joystick' && activity.prompt === 'Steer the maze together') ||
+           (/^talk-maze-result-\d+$/.test(key) && activity.kind === 'result' && activity.prompt === 'Maze cleared!');
+  }
+  if (new URLSearchParams(location.search).get('talk') === 'mit-boost-2026') root.append(browse);
   if (!room || !token || !['http:','https:'].includes(location.protocol)) {
     ui.setStatus('Scan the slide’s audience QR',false);
     root.querySelector('.p-title').textContent = 'Join from the slide';
@@ -481,6 +499,7 @@
         if (!decks) receivedState = false;
       } else if (msg.type === 'state') {
         ui.render(msg); receivedState = true;
+        if (!browse.isConnected && matchesBoostActivity(msg.key, msg.activity)) root.append(browse);
       } else if (msg.type === 'receipt') { ui.receipt(msg); return; }
       else return;
       const ready = decks > 0 && receivedState;

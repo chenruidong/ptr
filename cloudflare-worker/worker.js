@@ -13,6 +13,7 @@
  */
 
 import audiencePage from './join.html';
+import boostAudienceDeck from '../audience/export/index.html';
 import remoteScript from '../remote.js';
 
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -30,11 +31,12 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 
-    if (url.pathname === '/decks/join.html') {
+    if (url.pathname === '/decks/join.html' || url.pathname === '/decks/boost-audience.html') {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return new Response(null, { status: 405, headers: { ...corsHeaders, Allow: 'GET, HEAD, OPTIONS' } });
       }
-      return new Response(request.method === 'HEAD' ? null : audiencePage, {
+      const html = url.pathname === '/decks/join.html' ? audiencePage : boostAudienceDeck;
+      return new Response(request.method === 'HEAD' ? null : html, {
         headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
       });
     }
