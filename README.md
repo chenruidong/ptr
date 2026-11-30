@@ -15,7 +15,8 @@ Turn your smartphone into a touch controller and laser pointer for **any** HTML 
 - **Presenter slide picker.** Tap the slide number on your phone to browse the deck. The projector jumps directly to the slide you choose.
 - **Synced speaker notes & talk timer:** Read your speaker notes and elapsed time on your phone while the projector stays uncluttered.
 - **Declarative live demo controls:** Interactive slides can expose custom toggle buttons, prompt chips, or sliders directly on your phone screen (see `decks/ai-presentations.html` Slides 23–26 and `decks/starter.html` Slide 3).
-- **Built-in scannable QR code pairing (`R`):** Generates a per-session random room & secret PIN (pure-JS ISO/IEC 18004 QR generator — no external CDN).
+- **Saved Phone App (Zero-QR Auto-Pairing):** Install `/app` to your iPhone Home Screen once with your persistent `PRESENTER_KEY`. Every future presentation sharing that key connects automatically — no QR code scanning on stage, with a 1-tap deck switcher if 2+ presentations are live at once.
+- **Built-in scannable QR code pairing (`R`):** Still available for ad-hoc talks or guest phones (pure-JS ISO/IEC 18004 QR generator — no external CDN). In persistent-key mode, pressing `R` keeps your key hidden from the projector.
 - **In-page Phone Simulator:** Press `R` → **Test Phone Simulator** to test pointer and controls on one screen before stepping on stage.
 
 ---
@@ -118,6 +119,26 @@ The presenter pairs separately through `/remote`.
 Keep the copies in sync when the audience protocol or phone UI changes. Wrangler includes this HTML text
 module when deploying the Worker.
 
+### Saved iPhone Web App (Skip QR Pairing for All Future Talks)
+
+Instead of scanning a QR code before each talk, you can save the presenter remote to your iPhone Home Screen once and have all future presentations auto-pair via a shared private key:
+
+1. **Generate a persistent private key and add it to gitignored `.env`:**
+   ```bash
+   node export.mjs --gen-key
+   # Add PRESENTER_KEY=srk_... to your local .env
+   ```
+2. **Deploy the Cloudflare Worker** (`cd cloudflare-worker && npx wrangler deploy`) so `/app` is always reachable over cellular or conference Wi-Fi.
+3. **Install once on iPhone:**
+   - Open `https://slides-remote.<your-subdomain>.workers.dev/app` in Safari.
+   - Tap **Share → Add to Home Screen** (creates a fullscreen **Slides Remote** app icon that never expires).
+   - Run `node export.mjs --setup-link` on your Mac, copy the private setup link, open **Slides Remote** from your Home Screen, and tap **Paste from Clipboard** once.
+   *(iOS keeps Safari and Home Screen storage separate, so pasting once inside the installed app saves your key permanently.)*
+4. **Present without touching a QR code:**
+   - Export any presentation with `node export.mjs decks/my-talk.html` (bakes in only derived channel credentials, never your raw `PRESENTER_KEY`) or serve via `node server.mjs`.
+   - Open the presentation on any podium PC and open **Slides Remote** on your phone — it auto-connects across both your Cloudflare and Tailnet relays. If you accidentally left another deck open on a second laptop, a compact **2 live ▾** switcher lets you pick the right talk in 1 tap.
+   - When exporting a deck to share publicly with attendees, pass `--public` (`node export.mjs decks/my-talk.html --public`) so the shared copy omits your presenter channel.
+
 ### Standalone Single-File Export (Works Without Tailscale or Any Server)
 
 Want a single `.html` file you can copy to any podium PC (via USB, AirDrop, or Google Drive) with **both** relays baked in — without committing your personal URLs to Git?
@@ -145,7 +166,8 @@ Want a single `.html` file you can copy to any podium PC (via USB, AirDrop, or G
 slides-remote/
 ├── server.mjs                  # Zero-dependency HTTP + WebSocket relay & deck server
 ├── export.mjs                  # Single-file standalone HTML exporter (inlines remote.js + .env relays)
-├── remote.js                   # Reusable drop-in phone controller, QR modal, auto-failover
+├── pwa.mjs                     # Shared SHA-256 key derivation + iOS PWA manifest, icon & shell
+├── remote.js                   # Reusable drop-in phone controller, persistent PWA, QR modal, auto-failover
 ├── .env.example                # Template for personal PRIMARY_RELAY / BACKUP_RELAY (copy to .env)
 ├── cloudflare-worker/
 │   ├── worker.js               # Free-tier Durable Object WebSocket backup relay + mobile UI

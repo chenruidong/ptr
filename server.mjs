@@ -21,6 +21,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  ICON_PNG_BYTES,
+  deriveKeyCredentials,
+  renderManifest,
+  renderMobileControllerPage,
+  renderServiceWorker
+} from './pwa.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -46,11 +53,14 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DECKS_DIR = path.join(__dirname, 'decks');
 const REMOTE_JS = path.join(__dirname, 'remote.js');
 const DEFAULT_DECK = process.env.DECK ? path.resolve(__dirname, process.env.DECK) : null;
+const PRIMARY_RELAY = (process.env.PRIMARY_RELAY || '').trim().replace(/\/+$/, '');
 const BACKUP_RELAY = (process.env.BACKUP_RELAY || '').trim().replace(/\/+$/, '');
+const PRESENTER_KEY = (process.env.PRESENTER_KEY || '').trim();
+const PRESENTER_CREDS = deriveKeyCredentials(PRESENTER_KEY);
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
 
-/** @type {Map<string, { token: string, decks: Set<any>, remotes: Set<any>, lastState: string | null, updatedAt: number }>} */
+/** @type {Map<string, { token: string, decks: Set<any>, remotes: Set<any>, lastState: string | null, lastStates: Map<string, string>, updatedAt: number }>} */
 const rooms = new Map();
 
 function getOrCreateRoom(roomId, token) {
@@ -60,7 +70,14 @@ function getOrCreateRoom(roomId, token) {
     existing.updatedAt = Date.now();
     return existing;
   }
-  const room = { token, decks: new Set(), remotes: new Set(), lastState: null, updatedAt: Date.now() };
+  const room = {
+    token,
+    decks: new Set(),
+    remotes: new Set(),
+    lastState: null,
+    lastStates: new Map(),
+    updatedAt: Date.now()
+  };
   rooms.set(roomId, room);
   return room;
 }
@@ -110,8 +127,33 @@ function sendControl(client, opcode, payload = Buffer.alloc(0)) {
   catch { cleanupClient(client); }
 }
 
+function buildDeckList(room) {
+  const byId = new Map();
+  for (const d of room.decks) {
+    const prev = byId.get(d.deckId);
+    if (!prev || d.updatedAt >= prev.updatedAt) {
+      byId.set(d.deckId, {
+        deckId: d.deckId,
+        deckTitle: d.deckTitle || '',
+        slideTitle: d.slideTitle || '',
+        index: d.index,
+        total: d.total,
+        connectedAt: d.connectedAt,
+        updatedAt: d.updatedAt
+      });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => (b.updatedAt - a.updatedAt) || (b.connectedAt - a.connectedAt));
+}
+
 function notifyPresence(room) {
-  const payload = JSON.stringify({ type: 'presence', decks: room.decks.size, remotes: room.remotes.size });
+  const deckList = buildDeckList(room);
+  const payload = JSON.stringify({
+    type: 'presence',
+    decks: deckList.length,
+    remotes: room.remotes.size,
+    deckList
+  });
   for (const d of room.decks) sendText(d, payload);
   for (const r of room.remotes) sendText(r, payload);
 }
@@ -122,8 +164,16 @@ function cleanupClient(client) {
   clearInterval(client.pingTimer);
   const { room, role } = client;
   if (room) {
-    if (role === 'deck') room.decks.delete(client);
-    else room.remotes.delete(client);
+    if (role === 'deck') {
+      room.decks.delete(client);
+      const stillPresent = Array.from(room.decks).some(d => d.deckId === client.deckId);
+      if (!stillPresent) {
+        room.lastStates.delete(client.deckId);
+        if (room.decks.size === 0) room.lastState = null;
+      }
+    } else {
+      room.remotes.delete(client);
+    }
     room.updatedAt = Date.now();
     notifyPresence(room);
   }
@@ -138,31 +188,83 @@ function handleMessage(client, text) {
   try { msg = JSON.parse(text); } catch { return; }
 
   if (role === 'deck') {
-    if (msg.type === 'state') room.lastState = text;
-    for (const remote of room.remotes) sendText(remote, text);
+    const enrichedMsg = (msg && typeof msg === 'object' && !Array.isArray(msg))
+      ? { ...msg, deckId: client.deckId, ...(client.deckTitle && !msg.deckTitle ? { deckTitle: client.deckTitle } : {}) }
+      : msg;
+    if (enrichedMsg && enrichedMsg.type === 'state') {
+      if (typeof enrichedMsg.deckTitle === 'string' && enrichedMsg.deckTitle.trim()) {
+        client.deckTitle = enrichedMsg.deckTitle.trim().slice(0, 120);
+      }
+      if (typeof enrichedMsg.title === 'string') client.slideTitle = enrichedMsg.title.slice(0, 120);
+      if (Number.isInteger(enrichedMsg.index)) client.index = enrichedMsg.index;
+      else if (Number.isInteger(enrichedMsg.id)) client.index = enrichedMsg.id - 1;
+      if (Number.isInteger(enrichedMsg.total)) client.total = enrichedMsg.total;
+      client.updatedAt = Date.now();
+    }
+    const outText = JSON.stringify(enrichedMsg);
+    if (enrichedMsg && enrichedMsg.type === 'state') {
+      room.lastStates.set(client.deckId, outText);
+      room.lastState = outText;
+    }
+    for (const remote of room.remotes) sendText(remote, outText);
   } else {
-    if (msg.type === 'request_state' && room.lastState) {
-      sendText(client, room.lastState);
+    const targetDeckId = (typeof msg.targetDeckId === 'string' && msg.targetDeckId.trim()) ? msg.targetDeckId.trim() : null;
+    if (msg.type === 'request_state') {
+      if (targetDeckId) {
+        const cached = room.lastStates.get(targetDeckId);
+        if (cached) {
+          sendText(client, cached);
+          return;
+        }
+        for (const deck of room.decks) {
+          if (deck.deckId === targetDeckId) sendText(deck, JSON.stringify({ type: 'request_state' }));
+        }
+        return;
+      }
+      if (room.lastState) {
+        sendText(client, room.lastState);
+        return;
+      }
+      for (const deck of room.decks) sendText(deck, text);
       return;
     }
-    for (const deck of room.decks) sendText(deck, text);
+    if (targetDeckId) {
+      for (const deck of room.decks) {
+        if (deck.deckId === targetDeckId) sendText(deck, text);
+      }
+    } else {
+      for (const deck of room.decks) sendText(deck, text);
+    }
   }
 }
 
-function attachWebSocket(socket, room, role) {
+function attachWebSocket(socket, room, role, meta = {}) {
+  const now = Date.now();
   const client = {
     socket, room, role, closed: false, buffer: Buffer.alloc(0),
-    fragOpcode: null, fragChunks: [], alive: true, pingTimer: null
+    fragOpcode: null, fragChunks: [], alive: true, pingTimer: null,
+    deckId: role === 'deck' ? (meta.deckId || ('d_' + crypto.randomBytes(4).toString('hex'))) : null,
+    deckTitle: role === 'deck' ? (meta.deckTitle || '') : '',
+    slideTitle: '',
+    index: null,
+    total: null,
+    connectedAt: now,
+    updatedAt: now
   };
 
   if (role === 'deck') room.decks.add(client);
   else room.remotes.add(client);
 
   notifyPresence(room);
-  if (role === 'remote' && room.lastState) {
-    sendText(client, room.lastState);
-  } else if (role === 'remote' && room.decks.size > 0) {
-    for (const d of room.decks) sendText(d, JSON.stringify({ type: 'request_state' }));
+  if (role === 'remote') {
+    const deckList = buildDeckList(room);
+    const freshest = deckList[0];
+    const freshestState = freshest ? (room.lastStates.get(freshest.deckId) || room.lastState) : room.lastState;
+    if (freshestState) {
+      sendText(client, freshestState);
+    } else if (room.decks.size > 0) {
+      for (const d of room.decks) sendText(d, JSON.stringify({ type: 'request_state' }));
+    }
   }
 
   client.pingTimer = setInterval(() => {
@@ -237,28 +339,10 @@ function attachWebSocket(socket, room, role) {
    STATIC & GENERATED HTML PAGES
    ============================================================================ */
 function renderRemoteShell() {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Slide Remote Controller</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: #0b1120;
-      color: #f1f5f9;
-      min-height: 100dvh;
-    }
-  </style>
-</head>
-<body>
-  <div id="sr-mobile-root"></div>
-  <script src="/remote.js"></script>
-  <script>SlideRemote.mountMobileController(document.getElementById('sr-mobile-root'));</script>
-</body>
-</html>`;
+  return renderMobileControllerPage({
+    defaultRelays: BACKUP_RELAY ? [BACKUP_RELAY] : [],
+    relayLabel: 'Tailnet'
+  });
 }
 
 function listDecks() {
@@ -335,8 +419,33 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/manifest.webmanifest') {
+    res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(renderManifest());
+    return;
+  }
+
+  if (url.pathname === '/sw.js') {
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(renderServiceWorker());
+    return;
+  }
+
+  if (url.pathname === '/apple-touch-icon.png' || url.pathname === '/icon-192.png' || url.pathname === '/icon-512.png') {
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+    res.end(ICON_PNG_BYTES);
+    return;
+  }
+
   if (url.pathname === '/remote.js') {
-    if (!BACKUP_RELAY) {
+    const defaults = {};
+    if (BACKUP_RELAY) defaults.backupRelay = BACKUP_RELAY;
+    if (PRESENTER_CREDS) {
+      defaults.room = PRESENTER_CREDS.room;
+      defaults.token = PRESENTER_CREDS.token;
+      defaults.persistent = true;
+    }
+    if (Object.keys(defaults).length === 0) {
       sendFile(res, REMOTE_JS, 'application/javascript; charset=utf-8');
       return;
     }
@@ -346,15 +455,15 @@ const server = http.createServer((req, res) => {
         res.end('Not found');
         return;
       }
-      const safeJson = JSON.stringify(BACKUP_RELAY).replace(/</g, '\\u003c');
-      const prefix = `window.SLIDE_REMOTE_DEFAULTS=Object.assign({backupRelay:${safeJson}},window.SLIDE_REMOTE_DEFAULTS);\n`;
+      const safeJson = JSON.stringify(defaults).replace(/</g, '\\u003c');
+      const prefix = `window.SLIDE_REMOTE_DEFAULTS=Object.assign(${safeJson},window.SLIDE_REMOTE_DEFAULTS);\n`;
       res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(prefix + content);
     });
     return;
   }
 
-  if (url.pathname === '/remote') {
+  if (url.pathname === '/remote' || url.pathname === '/app') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(renderRemoteShell());
     return;
@@ -408,6 +517,8 @@ server.on('upgrade', (req, socket) => {
   const roomId = (url.searchParams.get('room') || '').trim();
   const token = (url.searchParams.get('token') || '').trim();
   const role = url.searchParams.get('role') === 'remote' ? 'remote' : 'deck';
+  const deckId = (url.searchParams.get('deckId') || '').trim().slice(0, 40);
+  const deckTitle = (url.searchParams.get('deckTitle') || '').trim().slice(0, 120);
   const wsKey = req.headers['sec-websocket-key'];
 
   if (!wsKey || !roomId || token.length < 6 || roomId.length > 32) {
@@ -431,12 +542,16 @@ server.on('upgrade', (req, socket) => {
     `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
   );
   socket.setNoDelay(true);
-  attachWebSocket(socket, room, role);
+  attachWebSocket(socket, room, role, { deckId, deckTitle });
 });
 
 server.listen(PORT, HOST, () => {
   console.log(`\n  slides-remote relay listening at http://${HOST}:${PORT}`);
   console.log(`  Decks directory: ${DECKS_DIR}`);
+  console.log(`  Saved Remote PWA: http://${HOST}:${PORT}/app`);
+  if (PRESENTER_CREDS) {
+    console.log(`  Persistent presenter key: active (channel ${PRESENTER_CREDS.room})`);
+  }
   console.log(`  Expose publicly with Tailscale Funnel (no Tailscale needed on projector PC):`);
   console.log(`    tailscale funnel --https=10000 ${PORT}\n`);
 });

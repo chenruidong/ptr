@@ -174,10 +174,28 @@
       .sr-btn:hover { opacity:.9; }
       .sr-sim-drawer { position:fixed; right:16px; bottom:16px; width:320px; max-width:calc(100vw - 32px); z-index:9998; border-radius:22px; background:#0f172a; color:#f1f5f9; border:2px solid #334155; padding:14px; box-shadow:0 20px 50px rgba(0,0,0,.45); font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
       .sr-pad { touch-action:none; user-select:none; -webkit-user-select:none; position:relative; width:100%; border-radius:14px; background:#020617; border:2px solid #334155; overflow:hidden; display:flex; align-items:center; justify-content:center; cursor:crosshair; }
-      .sr-remote-wrap { display:flex; flex-direction:column; gap:10px; max-width:460px; margin:0 auto; padding:12px 14px max(14px, env(safe-area-inset-bottom)); height:100dvh; overflow-y:auto; }
+      .sr-remote-wrap { display:flex; flex-direction:column; gap:10px; max-width:460px; margin:0 auto; padding:max(12px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); height:100dvh; overflow-y:auto; }
       .sr-remote-wrap .sr-pad { flex:1; min-height:200px; }
       .sr-sim-wrap { display:flex; flex-direction:column; gap:9px; }
       .sr-sim-wrap .sr-pad { aspect-ratio:16/10; min-height:165px; }
+      .sr-icon-btn { cursor:pointer; display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:26px; padding:0 8px; border-radius:9999px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; font-size:12px; font-weight:700; }
+      .sr-deck-bar { display:none; align-items:center; justify-content:space-between; gap:8px; width:100%; flex-shrink:0; padding:7px 11px; border-radius:10px; background:rgba(29,92,168,.22); border:1px solid rgba(96,165,250,.45); color:#e0f2fe; font:inherit; font-size:12px; cursor:pointer; text-align:left; }
+      .sr-deck-bar-title { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
+      .sr-deck-bar-badge { flex:none; font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:9999px; background:#1d5ca8; color:#fff; }
+      .sr-install-tip { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; background:rgba(30,41,59,.95); border:1px solid #334155; font-size:11.5px; line-height:1.35; color:#cbd5e1; flex-shrink:0; }
+      .sr-setup-wrap { display:flex; flex-direction:column; justify-content:center; gap:14px; max-width:440px; min-height:100dvh; margin:0 auto; padding:max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+      .sr-setup-card { background:#0f172a; border:1px solid #334155; border-radius:18px; padding:20px; display:flex; flex-direction:column; gap:12px; box-shadow:0 18px 50px rgba(0,0,0,.4); }
+      .sr-field-label { display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#94a3b8; margin-bottom:5px; }
+      .sr-dark-input { width:100%; padding:10px 12px; border-radius:10px; border:1px solid #475569; background:#020617; color:#f8fafc; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; }
+      .sr-dark-input:focus { outline:2px solid #3b82f6; border-color:transparent; }
+      .sr-dark-btn { cursor:pointer; border:none; border-radius:10px; padding:11px 14px; font-size:13.5px; font-weight:700; font-family:inherit; }
+      .sr-dark-btn.primary { background:#1d5ca8; color:#fff; }
+      .sr-dark-btn.secondary { background:#1e293b; color:#e2e8f0; border:1px solid #475569; }
+      .sr-dark-btn.danger { background:rgba(185,28,28,.2); color:#fca5a5; border:1px solid rgba(248,113,113,.4); }
+      .sr-settings-body { display:flex; flex-direction:column; gap:12px; padding:14px 16px 18px; overflow:auto; }
+      .sr-relay-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:9px; background:#1e293b; font-size:12px; }
+      .sr-deck-item { display:flex; flex-direction:column; gap:2px; padding:10px 12px; border-radius:10px; background:#1e293b; color:#f8fafc; text-align:left; border:1px solid transparent; }
+      .sr-deck-item[aria-current="true"] { background:#1d4e89; border-color:#93c5fd; }
       .sr-slide-trigger { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 10px; width:100%; flex:none; min-height:48px; padding:8px 11px; border:1px solid #475569; border-radius:12px; background:#1e293b; color:#f8fafc; text-align:left; font:inherit; cursor:pointer; }
       .sr-slide-trigger:enabled::after { content:'▾'; grid-column:2; grid-row:1 / 3; color:#93c5fd; }
       .sr-slide-trigger:disabled { cursor:default; border-color:#334155; opacity:1; }
@@ -208,6 +226,115 @@
     document.head.appendChild(style);
   }
 
+  const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ]);
+
+  function sha256Hex(str) {
+    const bytes = new TextEncoder().encode(String(str ?? ''));
+    const bitLen = bytes.length * 8;
+    const paddedLen = (((bytes.length + 9) + 63) >> 6) << 6;
+    const buf = new Uint8Array(paddedLen);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const view = new DataView(buf.buffer);
+    view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+    view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+
+    for (let off = 0; off < paddedLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+        const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        const ch = (e & f) ^ (~e & g);
+        const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+
+    return [h0, h1, h2, h3, h4, h5, h6, h7].map(v => v.toString(16).padStart(8, '0')).join('');
+  }
+
+  function deriveKeyCredentials(presenterKey) {
+    const key = String(presenterKey ?? '').trim();
+    if (key.length < 8) return null;
+    return {
+      room: 'pk_' + sha256Hex('slides-remote:room:v1:' + key).slice(0, 24),
+      token: sha256Hex('slides-remote:token:v1:' + key).slice(0, 32),
+      persistent: true
+    };
+  }
+
+  function normalizeRelayUrl(u) {
+    const s = String(u ?? '').trim().replace(/\/+$/, '');
+    return /^https?:\/\//i.test(s) ? s : '';
+  }
+
+  function parseSetupInput(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text) return { key: '', extraRelays: [] };
+    if (text.startsWith('{')) {
+      try {
+        const obj = JSON.parse(text);
+        const key = String(obj.key || obj.presenterKey || obj.k || '').trim();
+        const rawRelays = Array.isArray(obj.relays) ? obj.relays : (obj.relay ? [obj.relay] : []);
+        const extraRelays = rawRelays.map(normalizeRelayUrl).filter(Boolean);
+        return { key, extraRelays };
+      } catch {}
+    }
+    if (/^https?:\/\//i.test(text) || text.startsWith('#') || text.includes('k=')) {
+      try {
+        const u = /^https?:\/\//i.test(text) ? new URL(text) : new URL('https://example.invalid/' + (text.startsWith('#') ? text : '#' + text));
+        const hashParams = new URLSearchParams(u.hash.replace(/^#/, ''));
+        const key = (hashParams.get('k') || hashParams.get('key') || u.searchParams.get('k') || u.searchParams.get('key') || '').trim();
+        if (key) {
+          const relays = [];
+          const collect = (v) => {
+            if (!v) return;
+            for (const part of v.split(',')) {
+              const norm = normalizeRelayUrl(part);
+              if (norm) relays.push(norm);
+            }
+          };
+          collect(hashParams.get('r'));
+          collect(hashParams.get('relays'));
+          collect(u.searchParams.get('r'));
+          collect(u.searchParams.get('relays'));
+          if (/^https?:\/\//i.test(text)) {
+            const originNorm = normalizeRelayUrl(u.origin);
+            if (originNorm) relays.push(originNorm);
+          }
+          return { key, extraRelays: Array.from(new Set(relays)) };
+        }
+      } catch {}
+    }
+    const envMatch = text.match(/^(?:export\s+)?PRESENTER_KEY\s*=\s*["']?([^"'\s]+)["']?/m);
+    if (envMatch) return { key: envMatch[1].trim(), extraRelays: [] };
+    return { key: text, extraRelays: [] };
+  }
+
   function randId(len) {
     const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
     const arr = new Uint8Array(len);
@@ -219,12 +346,15 @@
     return String(str ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   }
 
-  function buildWsUrl(base, room, token, role) {
+  function buildWsUrl(base, room, token, role, extra = {}) {
     if (!base || !/^https?:\/\//i.test(base)) return null;
     const clean = base.replace(/\/+$/, '');
     const proto = clean.startsWith('https://') ? 'wss://' : 'ws://';
     const host = clean.replace(/^https?:\/\//i, '');
-    return `${proto}${host}/ws?room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}&role=${role}`;
+    let url = `${proto}${host}/ws?room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}&role=${role}`;
+    if (extra.deckId) url += `&deckId=${encodeURIComponent(extra.deckId)}`;
+    if (extra.deckTitle) url += `&deckTitle=${encodeURIComponent(String(extra.deckTitle).slice(0, 120))}`;
+    return url;
   }
 
   /* ==========================================================================
@@ -308,6 +438,12 @@
         updateAvailability();
         if (dialog.open) renderList();
       },
+      reset(metaText = 'Waiting for presentation…') {
+        state = null;
+        trigger.querySelector('.sr-slide-meta').textContent = metaText;
+        trigger.querySelector('.sr-slide-title').textContent = '—';
+        updateAvailability();
+      },
       setConnected(value) {
         connected = value;
         updateAvailability();
@@ -315,7 +451,7 @@
     };
   }
 
-  function createControllerUI(mountEl, { isSim, sendMsg, onCloseSim }) {
+  function createControllerUI(mountEl, { isSim, sendMsg, onCloseSim, onOpenSettings, onOpenDeckPicker }) {
     injectStyles();
     let pointerMode = 'dot';
     let notesOpen = false;
@@ -330,16 +466,24 @@
 
     mountEl.innerHTML = `<div class="${isSim ? 'sr-sim-wrap' : 'sr-remote-wrap'}">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0">
-        <div data-sr="conn" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:${isSim ? '#86efac' : '#fcd34d'}">
-          <span style="width:8px;height:8px;border-radius:9999px;background:${isSim ? '#22c55e' : '#f59e0b'}"></span>
-          <span>${isSim ? 'Phone Simulator' : 'Connecting…'}</span>
+        <div data-sr="conn" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;min-width:0;color:${isSim ? '#86efac' : '#fcd34d'}">
+          <span style="width:8px;height:8px;flex:none;border-radius:9999px;background:${isSim ? '#22c55e' : '#f59e0b'}"></span>
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${isSim ? 'Phone Simulator' : 'Connecting…'}</span>
         </div>
-        <div style="display:flex;align-items:center;gap:6px">
+        <div style="display:flex;align-items:center;gap:6px;flex:none">
           <button data-sr="toggleNotes" aria-expanded="false" style="cursor:pointer;font-size:11px;font-weight:700;padding:4px 9px;border-radius:9999px;background:#1e293b;color:#94a3b8;border:1px solid #334155">Notes</button>
           <button data-sr="timer" style="cursor:pointer;font-family:ui-monospace,monospace;font-size:11px;padding:4px 9px;border-radius:9999px;background:#1e293b;color:#cbd5e1;border:1px solid #334155">00:00 ▸</button>
+          ${onOpenSettings ? `<button type="button" data-sr="openSettings" class="sr-icon-btn" aria-label="Remote settings" title="Settings">⚙</button>` : ''}
           ${isSim ? `<button data-sr="closeSim" style="cursor:pointer;background:transparent;border:none;color:#94a3b8;font-size:12px;padding:3px 6px">✕</button>` : ''}
         </div>
       </div>
+
+      <div data-sr="installTip" style="display:none"></div>
+
+      <button type="button" data-sr="deckBar" class="sr-deck-bar" aria-haspopup="dialog">
+        <span data-sr="deckBarTitle" class="sr-deck-bar-title"></span>
+        <span data-sr="deckBarBadge" class="sr-deck-bar-badge"></span>
+      </button>
 
       <button type="button" data-sr="chooseSlide"></button>
 
@@ -374,6 +518,8 @@
     const q = name => mountEl.querySelector(`[data-sr="${name}"]`);
     const pad = q('pad'), thumb = q('thumb'), modeDot = q('modeDot'), modeSpot = q('modeSpot');
     const notesBtn = q('toggleNotes'), notesCard = q('notesCard');
+    const deckBar = q('deckBar'), deckBarTitle = q('deckBarTitle'), deckBarBadge = q('deckBarBadge');
+    const installTip = q('installTip');
     const picker = mountSlidePicker(q('chooseSlide'), sendMsg);
     picker.setConnected(isSim);
 
@@ -386,6 +532,8 @@
       notesBtn.style.borderColor = notesOpen ? 'transparent' : '#334155';
     });
 
+    q('openSettings')?.addEventListener('click', () => onOpenSettings?.());
+    deckBar?.addEventListener('click', () => onOpenDeckPicker?.());
     q('closeSim')?.addEventListener('click', () => onCloseSim?.());
     q('prev').addEventListener('click', () => { navigator.vibrate?.(12); sendMsg({ type: 'nav', action: 'prev' }); });
     q('next').addEventListener('click', () => { navigator.vibrate?.(12); sendMsg({ type: 'nav', action: 'next' }); });
@@ -497,20 +645,40 @@
       }
     }
 
-    function setConnectionStatus(status, peers) {
+    function setConnectionStatus(status, peers, customLabel) {
       if (isSim) return;
       picker.setConnected(status === 'connected' && peers > 0);
       const el = q('conn');
       if (status === 'connected' && peers > 0) {
         el.style.color = '#86efac';
-        el.innerHTML = `<span style="width:8px;height:8px;border-radius:9999px;background:#22c55e"></span><span>Connected to Projector</span>`;
+        el.innerHTML = `<span style="width:8px;height:8px;flex:none;border-radius:9999px;background:#22c55e"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(customLabel || 'Connected to Projector')}</span>`;
       } else if (status === 'connected') {
         el.style.color = '#fcd34d';
-        el.innerHTML = `<span style="width:8px;height:8px;border-radius:9999px;background:#f59e0b"></span><span>Relay ready · waiting for projector</span>`;
+        el.innerHTML = `<span style="width:8px;height:8px;flex:none;border-radius:9999px;background:#f59e0b"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(customLabel || 'Relay ready · waiting for presentation')}</span>`;
       } else {
         el.style.color = '#fca5a5';
-        el.innerHTML = `<span style="width:8px;height:8px;border-radius:9999px;background:#ef4444"></span><span>Reconnecting…</span>`;
+        el.innerHTML = `<span style="width:8px;height:8px;flex:none;border-radius:9999px;background:#ef4444"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(customLabel || 'Reconnecting…')}</span>`;
       }
+    }
+
+    function setDeckBar({ visible, title, badge }) {
+      if (!deckBar) return;
+      if (!visible) {
+        deckBar.style.display = 'none';
+        return;
+      }
+      deckBar.style.display = 'flex';
+      deckBarTitle.textContent = title || 'Presentation';
+      deckBarBadge.textContent = badge || 'Switch ▾';
+    }
+
+    function resetState(metaText) {
+      picker.reset(metaText);
+      const notesEl = q('notes');
+      if (notesEl) notesEl.textContent = 'Waiting for presentation…';
+      const box = q('controls');
+      if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+      setGestureState({ active: false });
     }
 
     function renderState(st) {
@@ -518,110 +686,813 @@
       q('notes').textContent = st.notes || 'No speaker notes on this slide.';
 
       const box = q('controls');
-      if (!st.controls || !Array.isArray(st.controls.items) || st.controls.items.length === 0) {
-        box.style.display = 'none';
-        box.innerHTML = '';
+      if (st.controls && Array.isArray(st.controls.items) && st.controls.items.length > 0) {
+        box.style.display = 'flex';
+        box.innerHTML = `<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#93c5fd">${esc(st.controls.title || 'Live Controls')}</div>`;
+
+        const btnRow = document.createElement('div');
+        btnRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px';
+        let hasButtons = false;
+
+        st.controls.items.forEach(item => {
+          if (item.type === 'slider') {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:11.5px;color:#cbd5e1';
+            const lbl = document.createElement('span');
+            lbl.style.cssText = 'min-width:74px;font-family:ui-monospace,monospace';
+            lbl.textContent = `${item.label}: ${item.value}${item.suffix || ''}`;
+            const inp = document.createElement('input');
+            inp.type = 'range';
+            inp.min = item.min; inp.max = item.max; inp.step = item.step || 1; inp.value = item.value;
+            inp.style.flex = '1';
+            inp.addEventListener('input', () => {
+              const val = parseFloat(inp.value);
+              lbl.textContent = `${item.label}: ${val}${item.suffix || ''}`;
+              sendMsg({ type: 'action', action: item.action, payload: val });
+            });
+            row.append(lbl, inp);
+            box.appendChild(row);
+          } else {
+            hasButtons = true;
+            const b = document.createElement('button');
+            b.textContent = item.label;
+            const bg = item.active ? (item.color || '#1d5ca8') : (item.primary ? '#1d5ca8' : '#0f172a');
+            const fg = (item.active || item.primary) ? '#fff' : '#e2e8f0';
+            b.style.cssText = `cursor:pointer;border:1px solid ${item.active || item.primary ? 'transparent' : '#334155'};background:${bg};color:${fg};padding:6px 10px;border-radius:8px;font-size:11px;font-weight:700;${item.full ? 'width:100%' : ''}`;
+            b.addEventListener('click', () => {
+              navigator.vibrate?.(10);
+              sendMsg({ type: 'action', action: item.action, payload: item.payload });
+            });
+            btnRow.appendChild(b);
+          }
+        });
+        if (hasButtons) box.appendChild(btnRow);
         return;
       }
-      box.style.display = 'flex';
-      box.innerHTML = `<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#93c5fd">${esc(st.controls.title || 'Live Controls')}</div>`;
 
-      const btnRow = document.createElement('div');
-      btnRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px';
-      let hasButtons = false;
-
-      st.controls.items.forEach(item => {
-        if (item.type === 'slider') {
+      // Backwards-compatible fallback for standalone Google Drive HTML deck (Slides 23-26)
+      if (!('controls' in st)) {
+        if (st.id === 23 && st.demo1) {
+          const d = st.demo1;
+          box.style.display = 'flex';
+          box.innerHTML = '';
+          const h = document.createElement('div');
+          h.style.cssText = 'font-size:10px;font-weight:700;text-transform:uppercase;color:#93c5fd';
+          h.textContent = 'Live Plot Controls (Slide 23)';
+          box.appendChild(h);
           const row = document.createElement('div');
-          row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:11.5px;color:#cbd5e1';
-          const lbl = document.createElement('span');
-          lbl.style.cssText = 'min-width:74px;font-family:ui-monospace,monospace';
-          lbl.textContent = `${item.label}: ${item.value}${item.suffix || ''}`;
-          const inp = document.createElement('input');
-          inp.type = 'range';
-          inp.min = item.min; inp.max = item.max; inp.step = item.step || 1; inp.value = item.value;
-          inp.style.flex = '1';
-          inp.addEventListener('input', () => {
-            const val = parseFloat(inp.value);
-            lbl.textContent = `${item.label}: ${val}${item.suffix || ''}`;
-            sendMsg({ type: 'action', action: item.action, payload: val });
+          row.style.cssText = 'display:flex;gap:6px';
+          [['Subjects', 'showSubjects', '#1d5ca8'], ['Control', 'showControl', '#2d7a5e'], ['Trial-5 Gap', 'showGap', '#b34712']].forEach(([lbl, key, col]) => {
+            const b = document.createElement('button');
+            b.textContent = lbl;
+            b.style.cssText = 'flex:1;cursor:pointer;border:none;padding:7px;border-radius:8px;font-size:11px;font-weight:700;color:#fff;background:' + (d[key] ? col : '#0f172a');
+            b.onclick = () => sendMsg({ type: 'demo1', patch: { [key]: !d[key] } });
+            row.appendChild(b);
           });
-          row.append(lbl, inp);
           box.appendChild(row);
-        } else {
-          hasButtons = true;
-          const b = document.createElement('button');
-          b.textContent = item.label;
-          const bg = item.active ? (item.color || '#1d5ca8') : (item.primary ? '#1d5ca8' : '#0f172a');
-          const fg = (item.active || item.primary) ? '#fff' : '#e2e8f0';
-          b.style.cssText = `cursor:pointer;border:1px solid ${item.active || item.primary ? 'transparent' : '#334155'};background:${bg};color:${fg};padding:6px 10px;border-radius:8px;font-size:11px;font-weight:700;${item.full ? 'width:100%' : ''}`;
-          b.addEventListener('click', () => {
-            navigator.vibrate?.(10);
-            sendMsg({ type: 'action', action: item.action, payload: item.payload });
+          const sr = document.createElement('div');
+          sr.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:11px';
+          const sl = document.createElement('span');
+          sl.textContent = 'Cue: ' + (d.cueBoost || 1).toFixed(1) + '×';
+          const si = document.createElement('input');
+          si.type = 'range'; si.min = 0.4; si.max = 2.2; si.step = 0.2; si.value = d.cueBoost || 1; si.style.flex = '1';
+          si.oninput = () => { sl.textContent = 'Cue: ' + parseFloat(si.value).toFixed(1) + '×'; sendMsg({ type: 'demo1', patch: { cueBoost: parseFloat(si.value) } }); };
+          sr.append(sl, si);
+          box.appendChild(sr);
+          return;
+        } else if (st.id === 24 && (st.qaPrompt !== undefined || st.demo1 !== undefined || st.auditLimit !== undefined || st.handoutOpen !== undefined)) {
+          box.style.display = 'flex';
+          box.innerHTML = '<div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#93c5fd">Live Q&amp;A Prompt (Slide 24)</div>';
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px';
+          ['Highlight trials 1–10', 'Make uncued teal', 'Zoom to 15 trials', 'Add threshold 0.8', 'Reset'].forEach(c => {
+            const b = document.createElement('button');
+            b.textContent = c;
+            b.style.cssText = 'cursor:pointer;border:1px solid #334155;background:#0f172a;color:#e2e8f0;padding:5px 8px;border-radius:7px;font-size:11px;font-weight:600';
+            b.onclick = () => sendMsg({ type: 'qa_prompt', text: c });
+            row.appendChild(b);
           });
-          btnRow.appendChild(b);
+          box.appendChild(row);
+          return;
+        } else if (st.id === 25 && st.auditLimit !== undefined) {
+          box.style.display = 'flex';
+          box.innerHTML = '<div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#93c5fd">Live Rule Audit (Slide 25)</div>';
+          const sr = document.createElement('div');
+          sr.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:11px';
+          const sl = document.createElement('span');
+          sl.textContent = 'Limit: ' + (st.auditLimit || 45) + 'w';
+          const si = document.createElement('input');
+          si.type = 'range'; si.min = 15; si.max = 75; si.step = 5; si.value = st.auditLimit || 45; si.style.flex = '1';
+          si.oninput = () => { sl.textContent = 'Limit: ' + si.value + 'w'; sendMsg({ type: 'audit_limit', limit: parseInt(si.value, 10) }); };
+          sr.append(sl, si);
+          box.appendChild(sr);
+          return;
+        } else if (st.id === 26 && st.handoutOpen !== undefined) {
+          box.style.display = 'flex';
+          box.innerHTML = '<div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#93c5fd">Closing Controls (Slide 26)</div>';
+          const hb = document.createElement('button');
+          hb.textContent = st.handoutOpen ? '← Back to Slides' : '📄 Reveal 1-Page Handout';
+          hb.style.cssText = 'width:100%;cursor:pointer;border:none;padding:9px;border-radius:8px;font-size:12px;font-weight:700;color:#fff;background:' + (st.handoutOpen ? '#b34712' : '#1d5ca8');
+          hb.onclick = () => sendMsg({ type: 'handout', open: !st.handoutOpen });
+          box.appendChild(hb);
+          return;
         }
-      });
-      if (hasButtons) box.appendChild(btnRow);
+      }
+
+      box.style.display = 'none';
+      box.innerHTML = '';
     }
 
-    return { setConnectionStatus, renderState, setGestureState };
+    return { setConnectionStatus, renderState, setGestureState, setDeckBar, resetState, installTip };
   }
 
   /* ==========================================================================
-     4. STANDALONE MOBILE CONTROLLER ENTRYPOINT (/remote?r=...&t=...)
+     4. STANDALONE MOBILE CONTROLLER & PERSISTENT IOS PWA (/app & /remote)
      ========================================================================== */
-  function mountMobileController(rootEl) {
+  function isStandalonePwa() {
+    try {
+      return Boolean(global.navigator?.standalone === true || global.matchMedia?.('(display-mode: standalone)').matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function relayDisplayLabel(url, defaultLabel) {
+    if (defaultLabel && normalizeRelayUrl(url) === normalizeRelayUrl(location.origin)) return defaultLabel;
+    try {
+      const h = new URL(url).hostname;
+      if (h.endsWith('.workers.dev')) return 'Cloudflare';
+      if (h.endsWith('.ts.net')) return 'Tailnet';
+      return h;
+    } catch {
+      return 'Relay';
+    }
+  }
+
+  function mountMobileController(rootEl, mountOpts = {}) {
+    injectStyles();
     const params = new URLSearchParams(location.search);
-    const room = params.get('r') || '';
-    const token = params.get('t') || '';
-    const relay = params.get('relay') || location.origin;
+    const urlRoom = (params.get('r') || '').trim();
+    const urlToken = (params.get('t') || '').trim();
+    const urlRelay = normalizeRelayUrl(params.get('relay') || '');
 
-    let ws = null, reconnectTimer = null, peers = 0;
+    const lsGet = (k) => { try { return global.localStorage?.getItem(k) ?? null; } catch { return null; } };
+    const lsSet = (k, v) => { try { global.localStorage?.setItem(k, v); } catch {} };
+    const lsDel = (k) => { try { global.localStorage?.removeItem(k); } catch {} };
 
-    const sendMsg = (msg) => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try { ws.send(JSON.stringify(msg)); } catch {}
+    function loadExtraRelays() {
+      try {
+        const parsed = JSON.parse(lsGet('sr_pwa_relays') || '[]');
+        return Array.isArray(parsed) ? parsed.map(normalizeRelayUrl).filter(Boolean) : [];
+      } catch {
+        return [];
       }
-    };
+    }
 
-    const ui = createControllerUI(rootEl, { isSim: false, sendMsg });
+    function saveExtraRelays(list) {
+      const origin = normalizeRelayUrl(location.origin);
+      const cleaned = Array.from(new Set((list || []).map(normalizeRelayUrl).filter(Boolean)))
+        .filter(u => u !== origin);
+      if (cleaned.length) lsSet('sr_pwa_relays', JSON.stringify(cleaned));
+      else lsDel('sr_pwa_relays');
+      return cleaned;
+    }
+
+    function buildSetupLink(key, extraRelays) {
+      const base = (normalizeRelayUrl(location.origin) || 'https://slides-remote.you.workers.dev') + '/app';
+      const parts = ['k=' + encodeURIComponent(key)];
+      const filtered = (extraRelays || []).map(normalizeRelayUrl).filter(u => u && u !== normalizeRelayUrl(location.origin));
+      if (filtered.length) parts.push('r=' + encodeURIComponent(filtered.join(',')));
+      return base + '#' + parts.join('&');
+    }
 
     async function keepAwake() {
       try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch {}
     }
-    keepAwake();
 
-    function connect() {
-      if (ws) {
-        ws.onopen = ws.onclose = ws.onmessage = null;
-        try { ws.close(); } catch {}
-        ws = null;
+    // Check for one-time setup hash/query (#k=...&r=...) when not in explicit ?r=&t= session mode
+    if (!urlRoom || !urlToken) {
+      const parsedFromUrl = parseSetupInput(location.hash || location.search);
+      if (parsedFromUrl.key && parsedFromUrl.key.length >= 8) {
+        lsSet('sr_pwa_key', parsedFromUrl.key);
+        if (parsedFromUrl.extraRelays.length) {
+          saveExtraRelays([...loadExtraRelays(), ...parsedFromUrl.extraRelays]);
+        }
+        try {
+          if (location.hash || params.has('k') || params.has('key')) {
+            history.replaceState(null, '', location.pathname);
+          }
+        } catch {}
       }
-      peers = 0;
-      ui.setConnectionStatus('offline', 0);
-      clearTimeout(reconnectTimer);
-      const wsUrl = buildWsUrl(relay, room, token, 'remote');
-      if (!wsUrl) { ui.setConnectionStatus('offline', 0); return; }
-      ws = new WebSocket(wsUrl);
-      ws.onopen = () => { ui.setConnectionStatus('connected', peers); sendMsg({ type: 'request_state' }); };
-      ws.onmessage = (ev) => {
-        let msg; try { msg = JSON.parse(ev.data); } catch { return; }
-        if (msg.type === 'presence') { peers = msg.decks || 0; ui.setConnectionStatus('connected', peers); }
-        else if (msg.type === 'state') ui.renderState(msg);
-        else if (msg.type === 'gesture_state') ui.setGestureState(msg);
-      };
-      ws.onclose = () => { peers = 0; ui.setGestureState({ active: false }); ui.setConnectionStatus('offline', 0); reconnectTimer = setTimeout(connect, 2200); };
-      ws.onerror = () => {};
     }
 
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        keepAwake();
-        if (!ws || ws.readyState !== WebSocket.OPEN) connect();
+    let cleanupActiveSession = null;
+
+    function startControllerSession({ mode, room, token, relays, presenterKey = '', extraRelays = [] }) {
+      cleanupActiveSession?.();
+      cleanupActiveSession = null;
+
+      keepAwake();
+      let destroyed = false;
+      const relayList = Array.from(new Set(relays.map(normalizeRelayUrl).filter(Boolean)));
+      const relayConns = new Map();
+      const lastStates = new Map();
+      const knownKeys = new Set();
+      let activeCompositeKey = null;
+      let pinnedByUser = false;
+
+      function getAllDecks() {
+        const list = [];
+        for (const conn of relayConns.values()) {
+          for (const deck of conn.decks.values()) {
+            list.push({
+              ...deck,
+              relayUrl: conn.url,
+              relayLabel: conn.label,
+              compositeKey: conn.url + '::' + deck.deckId
+            });
+          }
+        }
+        return list.sort((a, b) => (b.updatedAt - a.updatedAt) || (b.connectedAt - a.connectedAt));
       }
-    });
-    connect();
+
+      function getActiveDeck() {
+        if (!activeCompositeKey) return null;
+        return getAllDecks().find(d => d.compositeKey === activeCompositeKey) || null;
+      }
+
+      function sendToRelay(relayUrl, msg) {
+        const conn = relayConns.get(relayUrl);
+        if (conn && conn.ws && conn.ws.readyState === WebSocket.OPEN) {
+          try { conn.ws.send(JSON.stringify(msg)); } catch {}
+        }
+      }
+
+      const sendMsg = (msg) => {
+        const target = getActiveDeck();
+        if (target) {
+          if (msg.type && msg.type !== 'request_state' && msg.type !== 'pointer_hide') {
+            pinnedByUser = true;
+          }
+          const payload = target.deckId && target.deckId !== 'default'
+            ? { ...msg, targetDeckId: target.deckId }
+            : msg;
+          sendToRelay(target.relayUrl, payload);
+          return;
+        }
+        // Fallback when connected to a single legacy relay before presence arrives
+        for (const conn of relayConns.values()) {
+          if (conn.ws && conn.ws.readyState === WebSocket.OPEN) {
+            try { conn.ws.send(JSON.stringify(msg)); } catch {}
+          }
+        }
+      };
+
+      const ui = createControllerUI(rootEl, {
+        isSim: false,
+        sendMsg,
+        onOpenSettings: mode === 'pwa' ? () => openSettingsDialog() : null,
+        onOpenDeckPicker: () => openDeckPickerDialog()
+      });
+
+      // Dismissible tip when opened in mobile Safari (not yet saved to Home Screen)
+      if (mode === 'pwa' && !isStandalonePwa() && lsGet('sr_pwa_tip_dismissed') !== '1') {
+        ui.installTip.style.display = 'block';
+        ui.installTip.innerHTML = `<div class="sr-install-tip">
+          <span><strong>Save as App:</strong> Tap Share → <em>Add to Home Screen</em>. Copy your setup link first so you can paste it once inside the Home Screen app.</span>
+          <div style="display:flex;gap:5px;flex:none">
+            <button type="button" data-sr-tip="copy" class="sr-icon-btn" style="background:#1d5ca8;border-color:transparent;color:#fff">Copy</button>
+            <button type="button" data-sr-tip="close" class="sr-icon-btn" aria-label="Dismiss tip">✕</button>
+          </div>
+        </div>`;
+        ui.installTip.querySelector('[data-sr-tip="copy"]')?.addEventListener('click', (e) => {
+          const link = buildSetupLink(presenterKey, extraRelays);
+          navigator.clipboard?.writeText(link).catch(() => {});
+          e.target.textContent = 'Copied!';
+          setTimeout(() => { e.target.textContent = 'Copy'; }, 1200);
+        });
+        ui.installTip.querySelector('[data-sr-tip="close"]')?.addEventListener('click', () => {
+          lsSet('sr_pwa_tip_dismissed', '1');
+          ui.installTip.style.display = 'none';
+        });
+      }
+
+      // Deck switcher dialog (shown when tapping deck bar with 2+ live presentations)
+      const deckDialog = document.createElement('dialog');
+      deckDialog.className = 'sr-slide-dialog';
+      deckDialog.setAttribute('aria-label', 'Switch live presentation');
+      deckDialog.innerHTML = `<header><h2>Live Presentations</h2><button type="button" class="sr-slide-close">Close</button></header>
+        <div class="sr-slide-list" data-sr-decks="list"></div>`;
+      rootEl.appendChild(deckDialog);
+      deckDialog.querySelector('.sr-slide-close').addEventListener('click', () => deckDialog.close());
+
+      function renderDeckDialogList() {
+        const listEl = deckDialog.querySelector('[data-sr-decks="list"]');
+        const decks = getAllDecks();
+        listEl.innerHTML = '';
+        if (decks.length === 0) {
+          listEl.innerHTML = '<div style="padding:14px;color:#94a3b8;font-size:13px">No live presentations connected yet.</div>';
+          return;
+        }
+        for (const d of decks) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sr-deck-item';
+          if (d.compositeKey === activeCompositeKey) btn.setAttribute('aria-current', 'true');
+          const pos = Number.isInteger(d.index) && Number.isInteger(d.total)
+            ? `Slide ${d.index + 1}/${d.total}`
+            : 'Live';
+          const subtitle = [pos, d.slideTitle, d.relayLabel].filter(Boolean).join(' · ');
+          btn.innerHTML = `<strong style="font-size:14px">${esc(d.deckTitle || 'Presentation')}</strong>
+            <span style="font-size:11.5px;color:#93c5fd">${esc(subtitle)}</span>`;
+          btn.addEventListener('click', () => {
+            selectDeck(d.compositeKey, true);
+            deckDialog.close();
+          });
+          listEl.appendChild(btn);
+        }
+      }
+
+      function openDeckPickerDialog() {
+        renderDeckDialogList();
+        deckDialog.showModal();
+      }
+
+      // Settings dialog (PWA mode)
+      let settingsDialog = null;
+      function openSettingsDialog() {
+        if (settingsDialog) settingsDialog.remove();
+        settingsDialog = document.createElement('dialog');
+        settingsDialog.className = 'sr-slide-dialog';
+        settingsDialog.setAttribute('aria-label', 'Presenter remote settings');
+        const relayRows = Array.from(relayConns.values()).map(conn => {
+          const color = conn.status === 'connected' ? '#22c55e' : (conn.status === 'connecting' ? '#f59e0b' : '#ef4444');
+          const label = conn.status === 'connected'
+            ? `Online · ${conn.decks.size} deck${conn.decks.size === 1 ? '' : 's'}`
+            : (conn.status === 'connecting' ? 'Connecting…' : 'Offline');
+          return `<div class="sr-relay-row">
+            <div style="min-width:0">
+              <div style="font-weight:700;color:#f8fafc">${esc(conn.label)}</div>
+              <div style="font-size:10.5px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(conn.url)}</div>
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:5px;flex:none;font-size:11px;font-weight:700;color:${color}">
+              <span style="width:7px;height:7px;border-radius:9999px;background:${color}"></span>${esc(label)}
+            </div>
+          </div>`;
+        }).join('');
+
+        settingsDialog.innerHTML = `<header><h2>Remote Settings</h2><button type="button" class="sr-slide-close">Close</button></header>
+          <div class="sr-settings-body">
+            <div>
+              <div class="sr-field-label">Relays</div>
+              <div style="display:flex;flex-direction:column;gap:6px">${relayRows}</div>
+            </div>
+            <div>
+              <label class="sr-field-label" for="srSetKey">Persistent Private Key</label>
+              <div style="display:flex;gap:6px">
+                <input id="srSetKey" type="password" class="sr-dark-input" value="${esc(presenterKey)}" autocomplete="off" spellcheck="false" />
+                <button type="button" data-sr-set="toggle" class="sr-dark-btn secondary" style="padding:0 11px;flex:none">Show</button>
+              </div>
+              <div style="margin-top:6px;display:flex;gap:6px">
+                <button type="button" data-sr-set="copyLink" class="sr-dark-btn secondary" style="flex:1;padding:8px 10px;font-size:12px">Copy Setup Link</button>
+              </div>
+            </div>
+            <div>
+              <label class="sr-field-label" for="srSetRelays">Extra Relay URLs (optional, one per line)</label>
+              <textarea id="srSetRelays" rows="2" class="sr-dark-input" placeholder="https://machine.tailnet.ts.net:10000">${esc(extraRelays.join('\n'))}</textarea>
+            </div>
+            <div data-sr-set="err" style="display:none;color:#fca5a5;font-size:12px"></div>
+            <div style="display:flex;gap:8px">
+              <button type="button" data-sr-set="save" class="sr-dark-btn primary" style="flex:1">Save &amp; Reconnect</button>
+              <button type="button" data-sr-set="forget" class="sr-dark-btn danger">Forget Key</button>
+            </div>
+          </div>`;
+        rootEl.appendChild(settingsDialog);
+        const keyInp = settingsDialog.querySelector('#srSetKey');
+        const relaysInp = settingsDialog.querySelector('#srSetRelays');
+        const errEl = settingsDialog.querySelector('[data-sr-set="err"]');
+        settingsDialog.querySelector('.sr-slide-close').addEventListener('click', () => settingsDialog.close());
+        settingsDialog.querySelector('[data-sr-set="toggle"]').addEventListener('click', (e) => {
+          keyInp.type = keyInp.type === 'password' ? 'text' : 'password';
+          e.target.textContent = keyInp.type === 'password' ? 'Show' : 'Hide';
+        });
+        settingsDialog.querySelector('[data-sr-set="copyLink"]').addEventListener('click', (e) => {
+          const parsed = parseSetupInput(keyInp.value);
+          const rels = relaysInp.value.split(/\r?\n|,/).map(normalizeRelayUrl).filter(Boolean);
+          const link = buildSetupLink(parsed.key || presenterKey, [...rels, ...parsed.extraRelays]);
+          navigator.clipboard?.writeText(link).catch(() => {});
+          e.target.textContent = 'Copied Setup Link!';
+          setTimeout(() => { e.target.textContent = 'Copy Setup Link'; }, 1300);
+        });
+        settingsDialog.querySelector('[data-sr-set="save"]').addEventListener('click', () => {
+          const parsed = parseSetupInput(keyInp.value);
+          const creds = deriveKeyCredentials(parsed.key);
+          if (!creds) {
+            errEl.textContent = 'Private key must be at least 8 characters.';
+            errEl.style.display = 'block';
+            return;
+          }
+          const manualRelays = relaysInp.value.split(/\r?\n|,/).map(normalizeRelayUrl).filter(Boolean);
+          const savedExtras = saveExtraRelays([...manualRelays, ...parsed.extraRelays]);
+          lsSet('sr_pwa_key', parsed.key);
+          settingsDialog.close();
+          bootPwa(parsed.key, savedExtras);
+        });
+        settingsDialog.querySelector('[data-sr-set="forget"]').addEventListener('click', () => {
+          lsDel('sr_pwa_key');
+          settingsDialog.close();
+          cleanupActiveSession?.();
+          cleanupActiveSession = null;
+          renderSetupScreen();
+        });
+        settingsDialog.showModal();
+      }
+
+      function refreshHeaderAndBar() {
+        const allDecks = getAllDecks();
+        const active = getActiveDeck();
+        const onlineRelays = Array.from(relayConns.values()).filter(c => c.status === 'connected');
+
+        if (active) {
+          const suffix = relayList.length > 1 || mode === 'pwa' ? ` · ${active.relayLabel}` : '';
+          const titleBit = active.deckTitle ? active.deckTitle : 'Connected to Projector';
+          ui.setConnectionStatus('connected', allDecks.length, `${titleBit}${suffix}`);
+        } else if (onlineRelays.length > 0) {
+          const waitText = relayList.length > 1
+            ? `${onlineRelays.length}/${relayList.length} relays ready · waiting for presentation`
+            : 'Relay ready · waiting for presentation';
+          ui.setConnectionStatus('connected', 0, waitText);
+        } else {
+          ui.setConnectionStatus('offline', 0, 'Reconnecting…');
+        }
+
+        if (allDecks.length >= 2 && active) {
+          ui.setDeckBar({
+            visible: true,
+            title: `${active.deckTitle || 'Presentation'} (${active.relayLabel})`,
+            badge: `${allDecks.length} live ▾`
+          });
+        } else {
+          ui.setDeckBar({ visible: false });
+        }
+
+        if (deckDialog.open) renderDeckDialogList();
+      }
+
+      function selectDeck(compositeKey, byUser) {
+        if (byUser) pinnedByUser = true;
+        if (activeCompositeKey === compositeKey) {
+          refreshHeaderAndBar();
+          return;
+        }
+        activeCompositeKey = compositeKey;
+        ui.setGestureState({ active: false });
+        const target = getActiveDeck();
+        if (!target) {
+          ui.resetState();
+          refreshHeaderAndBar();
+          return;
+        }
+        const cached = lastStates.get(compositeKey);
+        if (cached) ui.renderState(cached);
+        else ui.resetState(`Connecting to ${target.deckTitle || 'presentation'}…`);
+        sendToRelay(target.relayUrl, target.deckId !== 'default'
+          ? { type: 'request_state', targetDeckId: target.deckId }
+          : { type: 'request_state' });
+        refreshHeaderAndBar();
+      }
+
+      function reconcileDecks() {
+        const allDecks = getAllDecks();
+        const currentKeys = new Set(allDecks.map(d => d.compositeKey));
+        const newlyArrived = allDecks.filter(d => !knownKeys.has(d.compositeKey));
+        knownKeys.clear();
+        for (const k of currentKeys) knownKeys.add(k);
+
+        if (allDecks.length === 0) {
+          activeCompositeKey = null;
+          pinnedByUser = false;
+          ui.resetState();
+          refreshHeaderAndBar();
+          return;
+        }
+
+        if (!activeCompositeKey || !currentKeys.has(activeCompositeKey)) {
+          pinnedByUser = false;
+          selectDeck(allDecks[0].compositeKey, false);
+          return;
+        }
+
+        // If user hasn't interacted yet and a brand-new presentation just opened, follow it automatically
+        if (!pinnedByUser && newlyArrived.length > 0) {
+          selectDeck(newlyArrived[0].compositeKey, false);
+          return;
+        }
+
+        refreshHeaderAndBar();
+      }
+
+      function connectRelay(conn) {
+        if (destroyed) return;
+        clearTimeout(conn.reconnectTimer);
+        if (conn.ws) {
+          conn.ws.onopen = conn.ws.onclose = conn.ws.onmessage = conn.ws.onerror = null;
+          try { conn.ws.close(); } catch {}
+          conn.ws = null;
+        }
+        conn.status = 'connecting';
+        conn.decks.clear();
+        reconcileDecks();
+
+        const wsUrl = buildWsUrl(conn.url, room, token, 'remote');
+        if (!wsUrl) {
+          conn.status = 'offline';
+          reconcileDecks();
+          return;
+        }
+
+        let sock;
+        try { sock = new WebSocket(wsUrl); } catch {
+          conn.status = 'offline';
+          conn.reconnectTimer = setTimeout(() => connectRelay(conn), conn.backoffMs);
+          conn.backoffMs = Math.min(8000, Math.round(conn.backoffMs * 1.5));
+          reconcileDecks();
+          return;
+        }
+        conn.ws = sock;
+        let opened = false;
+
+        sock.onopen = () => {
+          if (destroyed || sock !== conn.ws) return;
+          opened = true;
+          conn.backoffMs = 2200;
+          conn.status = 'connected';
+          reconcileDecks();
+          sendToRelay(conn.url, { type: 'request_state' });
+        };
+
+        sock.onmessage = (ev) => {
+          if (destroyed || sock !== conn.ws) return;
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch { return; }
+
+          if (msg.type === 'presence') {
+            conn.status = 'connected';
+            conn.decks.clear();
+            if (Array.isArray(msg.deckList)) {
+              for (const d of msg.deckList) {
+                if (!d || !d.deckId) continue;
+                conn.decks.set(d.deckId, {
+                  deckId: d.deckId,
+                  deckTitle: d.deckTitle || '',
+                  slideTitle: d.slideTitle || '',
+                  index: Number.isInteger(d.index) ? d.index : null,
+                  total: Number.isInteger(d.total) ? d.total : null,
+                  connectedAt: Number(d.connectedAt) || Date.now(),
+                  updatedAt: Number(d.updatedAt) || Date.now()
+                });
+              }
+            } else if ((msg.decks || 0) > 0) {
+              // Backwards compatibility with older relays that omit deckList
+              conn.decks.set('default', {
+                deckId: 'default',
+                deckTitle: '',
+                slideTitle: '',
+                index: null,
+                total: null,
+                connectedAt: Date.now(),
+                updatedAt: Date.now()
+              });
+            }
+            reconcileDecks();
+          } else if (msg.type === 'state') {
+            const deckId = (typeof msg.deckId === 'string' && msg.deckId) ? msg.deckId : 'default';
+            const compositeKey = conn.url + '::' + deckId;
+            const existing = conn.decks.get(deckId) || {
+              deckId,
+              deckTitle: '',
+              slideTitle: '',
+              index: null,
+              total: null,
+              connectedAt: Date.now(),
+              updatedAt: Date.now()
+            };
+            if (typeof msg.deckTitle === 'string' && msg.deckTitle.trim()) existing.deckTitle = msg.deckTitle.trim();
+            if (typeof msg.title === 'string') existing.slideTitle = msg.title;
+            if (Number.isInteger(msg.index)) existing.index = msg.index;
+            else if (Number.isInteger(msg.id)) existing.index = msg.id - 1;
+            if (Number.isInteger(msg.total)) existing.total = msg.total;
+            existing.updatedAt = Date.now();
+            conn.decks.set(deckId, existing);
+            lastStates.set(compositeKey, msg);
+
+            if (!activeCompositeKey) {
+              reconcileDecks();
+            } else if (compositeKey === activeCompositeKey) {
+              ui.renderState(msg);
+              refreshHeaderAndBar();
+            } else {
+              refreshHeaderAndBar();
+            }
+          } else if (msg.type === 'gesture_state') {
+            const deckId = (typeof msg.deckId === 'string' && msg.deckId) ? msg.deckId : 'default';
+            const compositeKey = conn.url + '::' + deckId;
+            if (!activeCompositeKey || compositeKey === activeCompositeKey) {
+              ui.setGestureState(msg);
+            }
+          }
+        };
+
+        sock.onclose = () => {
+          if (destroyed || sock !== conn.ws) return;
+          conn.ws = null;
+          conn.status = 'offline';
+          conn.decks.clear();
+          reconcileDecks();
+          const delay = opened ? 2200 : conn.backoffMs;
+          if (!opened) conn.backoffMs = Math.min(8000, Math.round(conn.backoffMs * 1.5));
+          conn.reconnectTimer = setTimeout(() => connectRelay(conn), delay);
+        };
+
+        sock.onerror = () => {};
+      }
+
+      for (const rUrl of relayList) {
+        const conn = {
+          url: rUrl,
+          label: relayDisplayLabel(rUrl, mountOpts.relayLabel),
+          ws: null,
+          status: 'connecting',
+          reconnectTimer: null,
+          backoffMs: 2200,
+          decks: new Map()
+        };
+        relayConns.set(rUrl, conn);
+        connectRelay(conn);
+      }
+
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible') {
+          keepAwake();
+          for (const conn of relayConns.values()) {
+            conn.backoffMs = 2200;
+            if (!conn.ws || conn.ws.readyState !== WebSocket.OPEN) connectRelay(conn);
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+
+      cleanupActiveSession = () => {
+        destroyed = true;
+        document.removeEventListener('visibilitychange', onVisibility);
+        for (const conn of relayConns.values()) {
+          clearTimeout(conn.reconnectTimer);
+          if (conn.ws) {
+            conn.ws.onopen = conn.ws.onclose = conn.ws.onmessage = conn.ws.onerror = null;
+            try { conn.ws.close(); } catch {}
+          }
+        }
+        deckDialog?.remove();
+        settingsDialog?.remove();
+      };
+    }
+
+    function bootPwa(presenterKey, extraRelays) {
+      const creds = deriveKeyCredentials(presenterKey);
+      if (!creds) {
+        renderSetupScreen();
+        return;
+      }
+      const baseOrigin = normalizeRelayUrl(location.origin);
+      const relays = [
+        ...(baseOrigin ? [baseOrigin] : []),
+        ...(Array.isArray(mountOpts.defaultRelays) ? mountOpts.defaultRelays : []),
+        ...(Array.isArray(extraRelays) ? extraRelays : [])
+      ];
+      startControllerSession({
+        mode: 'pwa',
+        room: creds.room,
+        token: creds.token,
+        relays,
+        presenterKey,
+        extraRelays
+      });
+    }
+
+    function renderSetupScreen() {
+      const extraRelays = loadExtraRelays();
+      const showIosHint = !isStandalonePwa();
+      rootEl.innerHTML = `<div class="sr-setup-wrap">
+        <div class="sr-setup-card">
+          <div>
+            <div style="font-size:21px;font-weight:800;letter-spacing:-0.02em">Slides Remote</div>
+            <div style="font-size:13px;color:#94a3b8;margin-top:4px;line-height:1.45">
+              Enter your persistent private key once to auto-connect to all your future presentations — no QR code needed.
+            </div>
+          </div>
+          <div>
+            <label class="sr-field-label" for="srSetupKey">Private Key or Setup Link</label>
+            <input id="srSetupKey" type="text" class="sr-dark-input" placeholder="Paste PRESENTER_KEY or setup URL" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" data-sr-setup="paste" class="sr-dark-btn secondary" style="flex:1">Paste from Clipboard</button>
+            <button type="button" data-sr-setup="save" class="sr-dark-btn primary" style="flex:1.25">Save &amp; Connect</button>
+          </div>
+          <details style="font-size:12px;color:#94a3b8">
+            <summary style="cursor:pointer;font-weight:700;color:#cbd5e1">Optional: Extra Relay URLs &amp; One-Off Room</summary>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+              <div>
+                <label class="sr-field-label" for="srSetupRelays">Extra Relay URLs (e.g. Tailscale Funnel)</label>
+                <textarea id="srSetupRelays" rows="2" class="sr-dark-input" placeholder="https://machine.tailnet.ts.net:10000">${esc(extraRelays.join('\n'))}</textarea>
+              </div>
+              <div style="border-top:1px solid #334155;padding-top:10px">
+                <div class="sr-field-label">Or join a one-off session</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px">
+                  <input id="srOneOffRoom" class="sr-dark-input" placeholder="Room" />
+                  <input id="srOneOffToken" class="sr-dark-input" placeholder="PIN" />
+                  <button type="button" data-sr-setup="join" class="sr-dark-btn secondary" style="padding:0 12px">Join</button>
+                </div>
+              </div>
+            </div>
+          </details>
+          <div data-sr-setup="err" style="display:none;color:#fca5a5;font-size:12.5px"></div>
+          ${showIosHint ? `<div style="font-size:11.5px;color:#94a3b8;background:#020617;border:1px solid #1e293b;border-radius:10px;padding:10px;line-height:1.45">
+            <strong style="color:#e2e8f0">iPhone tip:</strong> Tap <strong>Share → Add to Home Screen</strong> first, then open the Home Screen icon and paste your key once (iOS keeps Safari and Home Screen storage separate).
+          </div>` : ''}
+        </div>
+      </div>`;
+
+      const keyInp = rootEl.querySelector('#srSetupKey');
+      const relaysInp = rootEl.querySelector('#srSetupRelays');
+      const errEl = rootEl.querySelector('[data-sr-setup="err"]');
+
+      const applyKey = () => {
+        const parsed = parseSetupInput(keyInp.value);
+        const creds = deriveKeyCredentials(parsed.key);
+        if (!creds) {
+          errEl.textContent = 'Enter a private key (at least 8 characters) or paste a full setup link.';
+          errEl.style.display = 'block';
+          return;
+        }
+        const manualRelays = (relaysInp?.value || '').split(/\r?\n|,/).map(normalizeRelayUrl).filter(Boolean);
+        const savedExtras = saveExtraRelays([...manualRelays, ...parsed.extraRelays]);
+        lsSet('sr_pwa_key', parsed.key);
+        bootPwa(parsed.key, savedExtras);
+      };
+
+      rootEl.querySelector('[data-sr-setup="paste"]').addEventListener('click', async () => {
+        errEl.style.display = 'none';
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text) {
+            keyInp.value = text.trim();
+            const parsed = parseSetupInput(keyInp.value);
+            if (parsed.extraRelays.length && relaysInp) {
+              const merged = Array.from(new Set([
+                ...relaysInp.value.split(/\r?\n|,/).map(normalizeRelayUrl).filter(Boolean),
+                ...parsed.extraRelays
+              ])).filter(u => u !== normalizeRelayUrl(location.origin));
+              relaysInp.value = merged.join('\n');
+            }
+            if (deriveKeyCredentials(parsed.key)) applyKey();
+          }
+        } catch {
+          keyInp.focus();
+          errEl.textContent = 'Tap inside the box above and choose Paste.';
+          errEl.style.display = 'block';
+        }
+      });
+
+      rootEl.querySelector('[data-sr-setup="save"]').addEventListener('click', applyKey);
+      keyInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyKey(); });
+
+      rootEl.querySelector('[data-sr-setup="join"]')?.addEventListener('click', () => {
+        const r = rootEl.querySelector('#srOneOffRoom').value.trim();
+        const t = rootEl.querySelector('#srOneOffToken').value.trim();
+        if (!r || t.length < 6) {
+          errEl.textContent = 'Enter a valid Room and PIN (6+ characters).';
+          errEl.style.display = 'block';
+          return;
+        }
+        const base = normalizeRelayUrl(location.origin);
+        startControllerSession({ mode: 'session', room: r, token: t, relays: base ? [base] : [] });
+      });
+    }
+
+    // Mode 1: Explicit ?r=...&t=... session URL (QR code scan)
+    if (urlRoom && urlToken) {
+      const relay = urlRelay || normalizeRelayUrl(location.origin);
+      startControllerSession({ mode: 'session', room: urlRoom, token: urlToken, relays: relay ? [relay] : [] });
+      return;
+    }
+
+    // Mode 2: Persistent Saved Web App (PWA)
+    const savedKey = (lsGet('sr_pwa_key') || '').trim();
+    if (savedKey && deriveKeyCredentials(savedKey)) {
+      bootPwa(savedKey, loadExtraRelays());
+    } else {
+      renderSetupScreen();
+    }
   }
 
   /* ==========================================================================
@@ -807,13 +1678,45 @@
     function safeSet(kind, key, val) { try { global[kind]?.setItem(key, val); } catch {} }
     function safeRemove(kind, key) { try { global[kind]?.removeItem(key); } catch {} }
 
-    let room = safeGet('sessionStorage', 'sr_room') || randId(6);
-    let token = safeGet('sessionStorage', 'sr_token') || randId(10);
-    safeSet('sessionStorage', 'sr_room', room);
-    safeSet('sessionStorage', 'sr_token', token);
-
     const isHttpUrl = (u) => Boolean(u && /^https?:\/\//i.test(u));
     const defaults = global.SLIDE_REMOTE_DEFAULTS || {};
+
+    const rawPersistentKey = opts.presenterKey || defaults.presenterKey || safeGet('localStorage', 'sr_presenter_key') || '';
+    const persistentCreds = deriveKeyCredentials(rawPersistentKey) ||
+      ((opts.persistent && opts.room && opts.token) ? { room: opts.room, token: opts.token, persistent: true } : null) ||
+      ((defaults.persistent && defaults.room && defaults.token) ? { room: defaults.room, token: defaults.token, persistent: true } : null);
+
+    let useTempSession = safeGet('sessionStorage', 'sr_temp_mode') === '1';
+    let room = '', token = '', isPersistent = false;
+    function resolveCredentials() {
+      const qRoom = (params.get('room') || '').trim();
+      const qToken = (params.get('token') || '').trim();
+      if (qRoom && qToken.length >= 6) {
+        room = qRoom;
+        token = qToken;
+        isPersistent = false;
+        return;
+      }
+      if (persistentCreds && !useTempSession) {
+        room = persistentCreds.room;
+        token = persistentCreds.token;
+        isPersistent = true;
+        return;
+      }
+      isPersistent = false;
+      room = safeGet('sessionStorage', 'sr_room') || randId(6);
+      token = safeGet('sessionStorage', 'sr_token') || randId(10);
+      safeSet('sessionStorage', 'sr_room', room);
+      safeSet('sessionStorage', 'sr_token', token);
+    }
+    resolveCredentials();
+
+    // Fresh per-tab deckId so duplicated tabs never collide on the relay
+    const deckId = 'd_' + randId(8);
+    function getDeckTitle() {
+      const raw = opts.deckTitle || document.title || (location.pathname.split('/').pop() || '').replace(/\.html?$/i, '') || 'Presentation';
+      return String(raw).trim().slice(0, 120) || 'Presentation';
+    }
 
     let relayBase = params.get('relay') || safeGet('localStorage', 'sr_relay_base') || opts.relayBase || defaults.relayBase ||
       ((location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : '');
@@ -1136,7 +2039,7 @@
         deactivateGesture();
       }
       if (typeof getState !== 'function') return;
-      const st = { type: 'state', ...getState() };
+      const st = { type: 'state', deckTitle: getDeckTitle(), ...getState() };
       if (ws && ws.readyState === WebSocket.OPEN) {
         try { ws.send(JSON.stringify(st)); } catch {}
       }
@@ -1153,11 +2056,12 @@
     function getPairingUrl() {
       const active = getActiveBase();
       const base = active ? active.replace(/\/+$/, '') : 'https://<your-machine>.<your-tailnet>.ts.net:10000';
+      if (isPersistent) return `${base}/app`;
       return `${base}/remote?r=${encodeURIComponent(room)}&t=${encodeURIComponent(token)}`;
     }
 
     function emitStatus(status) {
-      onStatusChange?.({ status, remotes: remoteCount, usingBackup });
+      onStatusChange?.({ status, remotes: remoteCount, usingBackup, persistent: isPersistent });
       updateModalStatus(status);
     }
 
@@ -1177,7 +2081,7 @@
       usingBackup = (preferBackup && hasBackup) || (!hasPrimary && hasBackup);
 
       const targetBase = getActiveBase();
-      const wsUrl = buildWsUrl(targetBase, room, token, 'deck');
+      const wsUrl = buildWsUrl(targetBase, room, token, 'deck', { deckId, deckTitle: getDeckTitle() });
       if (!wsUrl) { emitStatus('local'); return; }
 
       emitStatus('connecting');
@@ -1240,10 +2144,21 @@
       if (!el) return;
       const tag = usingBackup ? ' (Backup)' : '';
       if (status === 'connected' && remoteCount > 0) el.innerHTML = `<span style="color:#15803d;font-weight:700">● ${remoteCount} phone connected${tag}</span>`;
-      else if (status === 'connected') el.innerHTML = `<span style="color:#1d5ca8;font-weight:600">● Relay ready${tag} · scan QR</span>`;
+      else if (status === 'connected') el.innerHTML = `<span style="color:#1d5ca8;font-weight:600">● Relay ready${tag} · ${isPersistent ? 'open saved app' : 'scan QR'}</span>`;
       else if (status === 'connecting') el.innerHTML = `<span style="color:#5b6472">Connecting${tag}…</span>`;
       else if (status === 'local') el.innerHTML = `<span>Local preview · paste Relay URL or test Simulator</span>`;
       else el.innerHTML = `<span style="color:#b34712">Relay offline · trying backup / reconnect</span>`;
+    }
+
+    function renderModalLeftBox(link) {
+      if (isPersistent) {
+        return `<div style="width:100%;height:100%;border-radius:8px;background:#0f172a;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;gap:6px">
+          <div style="font-size:26px;line-height:1">🔑</div>
+          <div style="font-size:12.5px;font-weight:800;color:#93c5fd">Persistent Key</div>
+          <div style="font-size:10.5px;line-height:1.35;color:#cbd5e1">Auto-pairs with your saved Slides Remote app. No QR exposed on projector.</div>
+        </div>`;
+      }
+      return renderQRSvg(link);
     }
 
     function openSimulator() {
@@ -1269,13 +2184,13 @@
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2ddd3;padding-bottom:10px;margin-bottom:14px">
             <div>
               <div style="font-size:16px;font-weight:800">Phone Controller &amp; Laser Pointer</div>
-              <div style="font-size:12px;color:#5b6472;margin-top:2px">Scan with your phone camera — no Tailscale needed on the projector PC.</div>
+              <div data-sr-m="sub" style="font-size:12px;color:#5b6472;margin-top:2px">${isPersistent ? 'Persistent key active — open your saved Slides Remote app (no QR needed).' : 'Scan with your phone camera — no Tailscale needed on the projector PC.'}</div>
             </div>
             <button data-sr-m="close" class="sr-btn" style="background:#f1f5f9;color:#14213d">Esc</button>
           </div>
           <div style="display:grid;grid-template-columns:168px 1fr;gap:16px;align-items:center">
             <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
-              <div data-sr-m="qr" style="width:160px;height:160px;padding:8px;background:#fff;border:1px solid #d9d2c7;border-radius:12px">${renderQRSvg(link)}</div>
+              <div data-sr-m="qr" style="width:160px;height:160px;padding:8px;background:#fff;border:1px solid #d9d2c7;border-radius:12px">${renderModalLeftBox(link)}</div>
               <div data-sr-m="status" style="font-size:11px;text-align:center;color:#5b6472"></div>
             </div>
             <div style="display:flex;flex-direction:column;gap:9px;font-size:12px">
@@ -1291,7 +2206,7 @@
                 </div>
               </div>
               <div>
-                <div style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:3px">Phone Remote Link</div>
+                <div data-sr-m="linkLabel" style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:3px">${isPersistent ? 'Saved Remote App URL (key kept private)' : 'Phone Remote Link'}</div>
                 <div style="display:flex;gap:6px">
                   <input data-sr-m="link" readonly value="${esc(link)}" />
                   <button data-sr-m="copy" class="sr-btn" style="background:#ece8e1;color:#14213d">Copy</button>
@@ -1299,7 +2214,8 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:2px">
                 <button data-sr-m="sim" class="sr-btn" style="background:#b34712;color:#fff">📱 Test Phone Simulator</button>
-                <button data-sr-m="regen" class="sr-btn" style="background:#f1f5f9;color:#475569">New PIN</button>
+                <button data-sr-m="regen" class="sr-btn" style="background:#f1f5f9;color:#475569">${isPersistent ? 'Temporary Guest QR' : 'New PIN'}</button>
+                ${(!isPersistent && persistentCreds) ? `<button data-sr-m="backPersist" class="sr-btn" style="background:#e0f2fe;color:#0369a1">Use Persistent Key</button>` : ''}
               </div>
             </div>
           </div>
@@ -1324,11 +2240,25 @@
       };
       modalEl.querySelector('[data-sr-m="sim"]').onclick = () => { closeModal(); openSimulator(); };
       modalEl.querySelector('[data-sr-m="regen"]').onclick = () => {
-        room = randId(6); token = randId(10);
-        safeSet('sessionStorage', 'sr_room', room); safeSet('sessionStorage', 'sr_token', token);
+        useTempSession = true;
+        safeSet('sessionStorage', 'sr_temp_mode', '1');
+        room = randId(6);
+        token = randId(10);
+        isPersistent = false;
+        safeSet('sessionStorage', 'sr_room', room);
+        safeSet('sessionStorage', 'sr_token', token);
         connect(false);
-        refreshModal();
+        closeModal();
+        openModal();
       };
+      modalEl.querySelector('[data-sr-m="backPersist"]')?.addEventListener('click', () => {
+        useTempSession = false;
+        safeRemove('sessionStorage', 'sr_temp_mode');
+        resolveCredentials();
+        connect(false);
+        closeModal();
+        openModal();
+      });
       document.body.appendChild(modalEl);
       const initStatus = !getActiveBase()
         ? 'local'
@@ -1342,7 +2272,7 @@
       if (!modalEl) return;
       const link = getPairingUrl();
       modalEl.querySelector('[data-sr-m="link"]').value = link;
-      modalEl.querySelector('[data-sr-m="qr"]').innerHTML = renderQRSvg(link);
+      modalEl.querySelector('[data-sr-m="qr"]').innerHTML = renderModalLeftBox(link);
     }
 
     function closeModal() {
@@ -1357,6 +2287,11 @@
       });
     }
 
+    global.addEventListener?.('focus', () => { if (ws && ws.readyState === WebSocket.OPEN) sync(); });
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && ws && ws.readyState === WebSocket.OPEN) sync();
+    });
+
     connect();
     return {
       sync,
@@ -1370,5 +2305,15 @@
     };
   }
 
-  global.SlideRemote = { init, mountMobileController, mountSlidePicker, renderQRSvg, registerGestureType, gestureTypes };
+  global.SlideRemote = {
+    init,
+    mountMobileController,
+    mountSlidePicker,
+    renderQRSvg,
+    registerGestureType,
+    gestureTypes,
+    deriveKeyCredentials,
+    sha256Hex,
+    parseSetupInput
+  };
 })(window);

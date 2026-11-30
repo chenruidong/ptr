@@ -1,22 +1,30 @@
 #!/usr/bin/env node
 /**
  * export.mjs — Pack any slides-remote HTML deck into a single self-contained
- * .html file with remote.js and your personal Primary/Backup relay URLs baked in.
+ * .html file with remote.js, your Primary/Backup relay URLs, and (optionally)
+ * derived persistent-key channel credentials baked in.
  *
  * Copy the exported .html file to any podium computer (no Node.js, no zip, no
  * Tailscale needed): it tries PRIMARY_RELAY first and automatically fails over
  * to BACKUP_RELAY (Cloudflare Worker) if your Tailnet machine is unreachable.
+ * When PRESENTER_KEY is set in .env, only the derived channel credentials are
+ * embedded (never the raw key) so your saved Slides Remote web app connects
+ * automatically without scanning a QR code.
  *
  * Usage:
  *   node export.mjs                          # exports all ./decks/*.html into ./dist/
  *   node export.mjs decks/my-talk.html       # exports one deck into ./dist/
  *   node export.mjs decks/my-talk.html -o ~/Desktop/talk.html
- *   node export.mjs decks/my-talk.html --primary https://... --backup https://...
+ *   node export.mjs decks/my-talk.html --public   # omit persistent key (safe to share with audience)
+ *   node export.mjs --setup-link             # print one-time phone app setup URL from .env
+ *   node export.mjs --gen-key                # generate a new random PRESENTER_KEY
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deriveKeyCredentials } from './pwa.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DECKS_DIR = path.join(__dirname, 'decks');
@@ -44,22 +52,40 @@ function printHelp() {
   console.log(`Usage:
   node export.mjs                         Export all ./decks/*.html into ./dist/*.standalone.html
   node export.mjs <deck.html> [options]   Export a single HTML deck
+  node export.mjs --setup-link            Print one-time setup URL for your saved phone app
+  node export.mjs --gen-key               Generate a new random PRESENTER_KEY
 
 Options:
   -o, --out <path>       Output file path (default: ./dist/<name>.standalone.html)
   --primary <url>        Override PRIMARY_RELAY from .env
   --backup <url>         Override BACKUP_RELAY from .env
+  --key <secret>         Override PRESENTER_KEY from .env
+  --public, --no-key     Omit persistent presenter key (for sharing with audiences)
   -h, --help             Show this help`);
 }
 
 function parseArgs(argv) {
-  const opts = { deck: null, out: null, primary: null, backup: null, help: false };
+  const opts = {
+    deck: null,
+    out: null,
+    primary: null,
+    backup: null,
+    key: null,
+    noKey: false,
+    setupLink: false,
+    genKey: false,
+    help: false
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') { opts.help = true; }
     else if (a === '-o' || a === '--out') { opts.out = argv[++i] || ''; }
     else if (a === '--primary') { opts.primary = argv[++i] || ''; }
     else if (a === '--backup') { opts.backup = argv[++i] || ''; }
+    else if (a === '--key') { opts.key = argv[++i] || ''; }
+    else if (a === '--public' || a === '--no-key') { opts.noKey = true; }
+    else if (a === '--setup-link') { opts.setupLink = true; }
+    else if (a === '--gen-key') { opts.genKey = true; }
     else if (a.startsWith('-')) {
       console.error(`Unknown option: ${a}`);
       process.exit(1);
@@ -73,7 +99,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay) {
+function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, persistentCreds) {
   const html = fs.readFileSync(deckPath, 'utf8');
   if (!REMOTE_TAG_RE.test(html)) {
     throw new Error(`No <script src="/remote.js"></script> tag found in ${deckPath}`);
@@ -82,6 +108,11 @@ function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay) {
   const defaults = {};
   if (primaryRelay) defaults.relayBase = primaryRelay;
   if (backupRelay) defaults.backupRelay = backupRelay;
+  if (persistentCreds) {
+    defaults.room = persistentCreds.room;
+    defaults.token = persistentCreds.token;
+    defaults.persistent = true;
+  }
 
   const safeDefaults = JSON.stringify(defaults).replace(/</g, '\\u003c');
   const safeRemoteJs = remoteJsSrc.replace(/<\/script/gi, '<\\/script');
@@ -102,8 +133,34 @@ if (args.help) {
   process.exit(0);
 }
 
+if (args.genKey) {
+  console.log('srk_' + crypto.randomBytes(24).toString('base64url'));
+  process.exit(0);
+}
+
 const primaryRelay = (args.primary ?? process.env.PRIMARY_RELAY ?? '').trim().replace(/\/+$/, '');
 const backupRelay = (args.backup ?? process.env.BACKUP_RELAY ?? '').trim().replace(/\/+$/, '');
+const presenterKey = (args.key ?? process.env.PRESENTER_KEY ?? '').trim();
+
+if (args.setupLink) {
+  const creds = deriveKeyCredentials(presenterKey);
+  if (!creds) {
+    console.error('PRESENTER_KEY is missing or shorter than 8 characters (set it in .env or pass --key).');
+    process.exit(1);
+  }
+  const appBase = backupRelay || primaryRelay;
+  if (!appBase) {
+    console.error('Set BACKUP_RELAY or PRIMARY_RELAY in .env first.');
+    process.exit(1);
+  }
+  const extra = primaryRelay && primaryRelay !== appBase ? `&r=${encodeURIComponent(primaryRelay)}` : '';
+  const setupUrl = `${appBase}/app#k=${encodeURIComponent(presenterKey)}${extra}`;
+  console.log(`App URL (Add to Home Screen): ${appBase}/app`);
+  console.log(`Private Setup Link (paste once inside the installed app):\n${setupUrl}`);
+  process.exit(0);
+}
+
+const persistentCreds = args.noKey ? null : deriveKeyCredentials(presenterKey);
 
 if (!primaryRelay && !backupRelay) {
   console.warn('Warning: neither PRIMARY_RELAY nor BACKUP_RELAY is set (check .env or pass --primary / --backup).');
@@ -121,7 +178,7 @@ if (args.deck) {
   const outPath = args.out
     ? path.resolve(process.cwd(), args.out)
     : path.join(DIST_DIR, `${baseName}.standalone.html`);
-  exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay);
+  exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, persistentCreds);
 } else {
   if (args.out) {
     console.error('--out can only be used when exporting a single deck.');
@@ -141,9 +198,13 @@ if (args.deck) {
       path.join(DIST_DIR, `${baseName}.standalone.html`),
       remoteJsSrc,
       primaryRelay,
-      backupRelay
+      backupRelay,
+      persistentCreds
     );
   }
 }
 
-console.log(`Relays baked in: primary=${primaryRelay || '(none)'}, backup=${backupRelay || '(none)'}`);
+console.log(
+  `Relays baked in: primary=${primaryRelay || '(none)'}, backup=${backupRelay || '(none)'}, ` +
+  `persistentKey=${persistentCreds ? `enabled (${persistentCreds.room})` : (args.noKey ? 'disabled (--public)' : 'not set')}`
+);
