@@ -31,6 +31,7 @@ const DECKS_DIR = path.join(__dirname, 'decks');
 const DIST_DIR = path.join(__dirname, 'dist');
 const REMOTE_JS = path.join(__dirname, 'remote.js');
 const REMOTE_TAG_RE = /<script\b[^>]*\bsrc=["'](?:\.?\/)?remote\.js["'][^>]*>\s*<\/script>/i;
+const INLINED_REMOTE_RE = /<script\b[^>]*>\s*(?:window\.SLIDE_REMOTE_DEFAULTS\s*=\s*[^\n]*;\s*)?\/\*\*\s*\n\s*\*\s*remote\.js\b[\s\S]*?global\.SlideRemote\s*=\s*\{[\s\S]*?\}\s*;\s*\}\)\(window\);\s*<\/script>/;
 
 function loadEnvFile(envPath) {
   if (!fs.existsSync(envPath)) return;
@@ -101,8 +102,10 @@ function parseArgs(argv) {
 
 function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, persistentCreds) {
   const html = fs.readFileSync(deckPath, 'utf8');
-  if (!REMOTE_TAG_RE.test(html)) {
-    throw new Error(`No <script src="/remote.js"></script> tag found in ${deckPath}`);
+  const hasExternalTag = REMOTE_TAG_RE.test(html);
+  const hasInlinedBlock = !hasExternalTag && INLINED_REMOTE_RE.test(html);
+  if (!hasExternalTag && !hasInlinedBlock) {
+    throw new Error(`No <script src="/remote.js"></script> tag or inlined remote.js block found in ${deckPath}`);
   }
 
   const defaults = {};
@@ -118,12 +121,14 @@ function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, p
   const safeRemoteJs = remoteJsSrc.replace(/<\/script/gi, '<\\/script');
   const replacement = `<script>\nwindow.SLIDE_REMOTE_DEFAULTS=${safeDefaults};\n${safeRemoteJs}\n</script>`;
 
-  const outputHtml = html.replace(REMOTE_TAG_RE, () => replacement);
+  const outputHtml = hasExternalTag
+    ? html.replace(REMOTE_TAG_RE, () => replacement)
+    : html.replace(INLINED_REMOTE_RE, () => replacement);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, outputHtml, 'utf8');
 
   const kb = (Buffer.byteLength(outputHtml, 'utf8') / 1024).toFixed(1);
-  console.log(`Exported ${path.relative(__dirname, outPath)} (${kb} KB)`);
+  console.log(`${hasInlinedBlock ? 'Upgraded' : 'Exported'} ${path.relative(__dirname, outPath)} (${kb} KB)`);
 }
 
 loadEnvFile(path.join(__dirname, '.env'));

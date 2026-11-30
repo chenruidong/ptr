@@ -205,9 +205,11 @@
       .sr-install-tip { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; background:rgba(30,41,59,.95); border:1px solid #334155; font-size:11.5px; line-height:1.35; color:#cbd5e1; flex-shrink:0; }
       .sr-setup-wrap { display:flex; flex-direction:column; justify-content:center; gap:14px; max-width:440px; height:100%; min-height:100%; overflow-y:auto; -webkit-overflow-scrolling:touch; margin:0 auto; padding:calc(env(safe-area-inset-top, 0px) + 28px) 16px calc(env(safe-area-inset-bottom, 0px) + 20px); }
       .sr-fs-backdrop { position:fixed; inset:0; z-index:9989; background:#000; }
+      .sr-fs-wrap { position:fixed !important; inset:0 !important; width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important; padding:0 !important; margin:0 !important; background:#000 !important; z-index:9990 !important; }
+      .sr-fs-wrap #slideStage { border-radius:0 !important; box-shadow:none !important; }
       .sr-fs-stage { position:fixed !important; left:50% !important; top:50% !important; transform:translate(-50%,-50%) !important; width:min(100vw,calc(100vh * 16 / 9)) !important; height:min(100vh,calc(100vw * 9 / 16)) !important; max-width:none !important; max-height:none !important; margin:0 !important; border-radius:0 !important; box-shadow:none !important; z-index:9990 !important; }
       .sr-stage-fs-active, .sr-stage-fs-active body { overflow:hidden !important; }
-      .sr-stage-fs-active #gridModal, .sr-stage-fs-active .sr-grid-overlay { z-index:9995 !important; }
+      .sr-stage-fs-active #gridModal, .sr-stage-fs-active #handoutView, .sr-stage-fs-active .sr-grid-overlay { z-index:9995 !important; }
       .sr-grid-overlay { position:fixed; inset:0; z-index:9995; background:rgba(15,23,42,.72); backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:20px; font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
       .sr-grid-panel { width:100%; max-width:960px; max-height:85vh; overflow:auto; background:#fff; color:#14213d; border:1px solid #d9d2c7; border-radius:16px; padding:20px; box-shadow:0 24px 60px rgba(0,0,0,.35); }
       .sr-grid-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(175px,1fr)); gap:10px; margin-top:14px; }
@@ -1901,7 +1903,7 @@
     let ws = null, reconnectTimer = null, connectTimer = null, remoteCount = 0;
     let modalEl = null, simEl = null, simUI = null, laserEl = null, laserVis = null, laserTimer = null;
     let hudEl = null, activeGesture = null, hoveredEl = null;
-    let stageFsActive = false, fsBackdropEl = null, fsStageEl = null, builtinGridEl = null;
+    let stageFsActive = false, fsBackdropEl = null, fsStageEl = null, fsWrapEl = null, builtinGridEl = null;
     const manualGestures = [];
 
     function ensureLaser() {
@@ -2121,19 +2123,35 @@
     function enterStageFullscreen() {
       const stage = document.querySelector(stageSelector);
       if (!stage) return;
-      if (!fsBackdropEl) {
-        fsBackdropEl = document.createElement('div');
-        fsBackdropEl.className = 'sr-fs-backdrop';
-        document.body.appendChild(fsBackdropEl);
+      const wrap = (fullscreenSelector ? document.querySelector(fullscreenSelector) : null) ||
+        document.querySelector('#stageWrap');
+      const useWrap = Boolean(wrap && wrap !== stage && wrap.contains(stage));
+      if (useWrap) {
+        if (fsStageEl) { fsStageEl.classList.remove('sr-fs-stage'); fsStageEl = null; }
+        if (fsBackdropEl) { fsBackdropEl.remove(); fsBackdropEl = null; }
+        if (fsWrapEl && fsWrapEl !== wrap) fsWrapEl.classList.remove('sr-fs-wrap');
+        fsWrapEl = wrap;
+        fsWrapEl.classList.add('sr-fs-wrap');
+      } else {
+        if (fsWrapEl) { fsWrapEl.classList.remove('sr-fs-wrap'); fsWrapEl = null; }
+        if (!fsBackdropEl) {
+          fsBackdropEl = document.createElement('div');
+          fsBackdropEl.className = 'sr-fs-backdrop';
+          document.body.appendChild(fsBackdropEl);
+        }
+        if (fsStageEl && fsStageEl !== stage) fsStageEl.classList.remove('sr-fs-stage');
+        fsStageEl = stage;
+        fsStageEl.classList.add('sr-fs-stage');
       }
-      if (fsStageEl && fsStageEl !== stage) fsStageEl.classList.remove('sr-fs-stage');
-      fsStageEl = stage;
-      fsStageEl.classList.add('sr-fs-stage');
       document.documentElement.classList.add('sr-stage-fs-active');
       stageFsActive = true;
     }
 
     function exitStageFullscreen() {
+      if (fsWrapEl) {
+        fsWrapEl.classList.remove('sr-fs-wrap');
+        fsWrapEl = null;
+      }
       if (fsStageEl) {
         fsStageEl.classList.remove('sr-fs-stage');
         fsStageEl = null;
@@ -2626,12 +2644,13 @@
         if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
         if (e.key === 'r' || e.key === 'R') openModal();
         else if (e.key === 'Escape') {
-          const hadViewOverlay = Boolean(builtinGridEl || stageFsActive);
+          const hadGrid = isDeckGridOpen();
+          const hadStageFs = stageFsActive;
           deactivateGesture();
           closeModal();
-          closeBuiltinGrid();
-          exitStageFullscreen();
-          if (hadViewOverlay) sync();
+          if (builtinGridEl) closeBuiltinGrid();
+          else if (!hadGrid && hadStageFs) exitStageFullscreen();
+          if (hadGrid || hadStageFs) sync();
         }
       });
     }
