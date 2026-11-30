@@ -174,16 +174,36 @@
       .sr-btn:hover { opacity:.9; }
       .sr-sim-drawer { position:fixed; right:16px; bottom:16px; width:320px; max-width:calc(100vw - 32px); z-index:9998; border-radius:22px; background:#0f172a; color:#f1f5f9; border:2px solid #334155; padding:14px; box-shadow:0 20px 50px rgba(0,0,0,.45); font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
       .sr-pad { touch-action:none; user-select:none; -webkit-user-select:none; position:relative; width:100%; border-radius:14px; background:#020617; border:2px solid #334155; overflow:hidden; display:flex; align-items:center; justify-content:center; cursor:crosshair; }
-      .sr-remote-wrap { display:flex; flex-direction:column; gap:10px; max-width:460px; margin:0 auto; padding:max(12px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); height:100dvh; overflow-y:auto; }
-      .sr-remote-wrap .sr-pad { flex:1; min-height:200px; }
+      .sr-remote-wrap { display:flex; flex-direction:column; gap:10px; max-width:460px; margin:0 auto; padding:calc(env(safe-area-inset-top, 0px) + 22px) 14px calc(env(safe-area-inset-bottom, 0px) + 14px); height:100%; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+      .sr-remote-wrap.sr-standalone { padding-top:calc(env(safe-area-inset-top, 0px) + 38px); padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 16px); }
+      @media (display-mode: standalone) {
+        .sr-remote-wrap { padding-top:calc(env(safe-area-inset-top, 0px) + 38px); padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 16px); }
+      }
+      .sr-remote-wrap .sr-pad { flex:1; min-height:165px; }
       .sr-sim-wrap { display:flex; flex-direction:column; gap:9px; }
       .sr-sim-wrap .sr-pad { aspect-ratio:16/10; min-height:165px; }
-      .sr-icon-btn { cursor:pointer; display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:26px; padding:0 8px; border-radius:9999px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; font-size:12px; font-weight:700; }
+      .sr-icon-btn { cursor:pointer; display:inline-flex; align-items:center; justify-content:center; min-width:32px; height:30px; padding:0 9px; border-radius:9999px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; font-size:13px; font-weight:700; }
+      .sr-view-bar { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; flex-shrink:0; }
+      .sr-view-btn { cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:6px 10px; border-radius:10px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; font:inherit; font-size:12px; font-weight:700; touch-action:manipulation; user-select:none; -webkit-user-select:none; transition:background .12s ease, border-color .12s ease, color .12s ease, transform .08s ease; }
+      .sr-view-btn:active { transform:scale(0.97); }
+      .sr-view-btn[aria-pressed="true"], .sr-view-btn[aria-expanded="true"] { background:#1d5ca8; border-color:#60a5fa; color:#fff; }
+      .sr-view-btn:disabled { opacity:.45; cursor:default; }
+      .sr-sim-wrap .sr-view-btn { min-height:30px; font-size:11px; padding:4px 8px; border-radius:8px; }
       .sr-deck-bar { display:none; align-items:center; justify-content:space-between; gap:8px; width:100%; flex-shrink:0; padding:7px 11px; border-radius:10px; background:rgba(29,92,168,.22); border:1px solid rgba(96,165,250,.45); color:#e0f2fe; font:inherit; font-size:12px; cursor:pointer; text-align:left; }
       .sr-deck-bar-title { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
       .sr-deck-bar-badge { flex:none; font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:9999px; background:#1d5ca8; color:#fff; }
       .sr-install-tip { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; background:rgba(30,41,59,.95); border:1px solid #334155; font-size:11.5px; line-height:1.35; color:#cbd5e1; flex-shrink:0; }
-      .sr-setup-wrap { display:flex; flex-direction:column; justify-content:center; gap:14px; max-width:440px; min-height:100dvh; margin:0 auto; padding:max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+      .sr-setup-wrap { display:flex; flex-direction:column; justify-content:center; gap:14px; max-width:440px; height:100%; min-height:100%; overflow-y:auto; -webkit-overflow-scrolling:touch; margin:0 auto; padding:calc(env(safe-area-inset-top, 0px) + 28px) 16px calc(env(safe-area-inset-bottom, 0px) + 20px); }
+      .sr-fs-backdrop { position:fixed; inset:0; z-index:9989; background:#000; }
+      .sr-fs-stage { position:fixed !important; left:50% !important; top:50% !important; transform:translate(-50%,-50%) !important; width:min(100vw,calc(100vh * 16 / 9)) !important; height:min(100vh,calc(100vw * 9 / 16)) !important; max-width:none !important; max-height:none !important; margin:0 !important; border-radius:0 !important; box-shadow:none !important; z-index:9990 !important; }
+      .sr-stage-fs-active, .sr-stage-fs-active body { overflow:hidden !important; }
+      .sr-stage-fs-active #gridModal, .sr-stage-fs-active .sr-grid-overlay { z-index:9995 !important; }
+      .sr-grid-overlay { position:fixed; inset:0; z-index:9995; background:rgba(15,23,42,.72); backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:20px; font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+      .sr-grid-panel { width:100%; max-width:960px; max-height:85vh; overflow:auto; background:#fff; color:#14213d; border:1px solid #d9d2c7; border-radius:16px; padding:20px; box-shadow:0 24px 60px rgba(0,0,0,.35); }
+      .sr-grid-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(175px,1fr)); gap:10px; margin-top:14px; }
+      .sr-grid-card { cursor:pointer; text-align:left; padding:12px; border-radius:11px; border:1.5px solid #d9d2c7; background:#fdfbf6; color:#14213d; font:inherit; transition:border-color .12s, background .12s; }
+      .sr-grid-card:hover { border-color:#1d5ca8; }
+      .sr-grid-card[aria-current="page"] { border-color:#1d5ca8; background:#eff6ff; box-shadow:0 0 0 1px #1d5ca8; }
       .sr-setup-card { background:#0f172a; border:1px solid #334155; border-radius:18px; padding:20px; display:flex; flex-direction:column; gap:12px; box-shadow:0 18px 50px rgba(0,0,0,.4); }
       .sr-field-label { display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#94a3b8; margin-bottom:5px; }
       .sr-dark-input { width:100%; padding:10px 12px; border-radius:10px; border:1px solid #475569; background:#020617; color:#f8fafc; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; }
@@ -464,15 +484,14 @@
       ? 'min-height:56px;border-radius:12px;background:#1d5ca8;border:none;color:#fff;font-weight:800;font-size:16px'
       : 'min-height:clamp(92px,16dvh,140px);border-radius:16px;background:#1d5ca8;border:none;color:#fff;font-weight:800;font-size:21px;box-shadow:0 6px 20px rgba(29,92,168,.35)';
 
-    mountEl.innerHTML = `<div class="${isSim ? 'sr-sim-wrap' : 'sr-remote-wrap'}">
+    mountEl.innerHTML = `<div class="${isSim ? 'sr-sim-wrap' : ('sr-remote-wrap' + (isStandalonePwa() ? ' sr-standalone' : ''))}">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0">
         <div data-sr="conn" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;min-width:0;color:${isSim ? '#86efac' : '#fcd34d'}">
           <span style="width:8px;height:8px;flex:none;border-radius:9999px;background:${isSim ? '#22c55e' : '#f59e0b'}"></span>
           <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${isSim ? 'Phone Simulator' : 'Connecting…'}</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex:none">
-          <button data-sr="toggleNotes" aria-expanded="false" style="cursor:pointer;font-size:11px;font-weight:700;padding:4px 9px;border-radius:9999px;background:#1e293b;color:#94a3b8;border:1px solid #334155">Notes</button>
-          <button data-sr="timer" style="cursor:pointer;font-family:ui-monospace,monospace;font-size:11px;padding:4px 9px;border-radius:9999px;background:#1e293b;color:#cbd5e1;border:1px solid #334155">00:00 ▸</button>
+          <button data-sr="timer" style="cursor:pointer;font-family:ui-monospace,monospace;font-size:11.5px;height:30px;padding:0 10px;border-radius:9999px;background:#1e293b;color:#cbd5e1;border:1px solid #334155">00:00 ▸</button>
           ${onOpenSettings ? `<button type="button" data-sr="openSettings" class="sr-icon-btn" aria-label="Remote settings" title="Settings">⚙</button>` : ''}
           ${isSim ? `<button data-sr="closeSim" style="cursor:pointer;background:transparent;border:none;color:#94a3b8;font-size:12px;padding:3px 6px">✕</button>` : ''}
         </div>
@@ -486,6 +505,21 @@
       </button>
 
       <button type="button" data-sr="chooseSlide"></button>
+
+      <div class="sr-view-bar">
+        <button type="button" data-sr="toggleGrid" class="sr-view-btn" aria-pressed="false" title="Toggle slide grid overview"${isSim ? '' : ' disabled'}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.8" y="1.8" width="5" height="5" rx="1"/><rect x="9.2" y="1.8" width="5" height="5" rx="1"/><rect x="1.8" y="9.2" width="5" height="5" rx="1"/><rect x="9.2" y="9.2" width="5" height="5" rx="1"/></svg>
+          <span>Grid</span>
+        </button>
+        <button type="button" data-sr="toggleFull" class="sr-view-btn" aria-pressed="false" title="Toggle fullscreen"${isSim ? '' : ' disabled'}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6V2.5A.5.5 0 0 1 2.5 2H6M10 2h3.5a.5.5 0 0 1 .5.5V6M14 10v3.5a.5.5 0 0 1-.5.5H10M6 14H2.5a.5.5 0 0 1-.5-.5V10"/></svg>
+          <span>Full</span>
+        </button>
+        <button type="button" data-sr="toggleNotes" class="sr-view-btn" aria-expanded="false" title="Toggle speaker notes">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="2.2" y="2" width="11.6" height="12" rx="1.6"/><path d="M5 5.5h6M5 8.2h6M5 10.9h4"/></svg>
+          <span>Notes</span>
+        </button>
+      </div>
 
       <div data-sr="notesCard" style="display:none;border-radius:12px;background:rgba(30,41,59,.9);border:1px solid #334155;padding:9px 12px;max-height:22dvh;overflow-y:auto;flex-shrink:0">
         <div style="font-size:10px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:#94a3b8;margin-bottom:4px">Speaker Notes</div>
@@ -518,6 +552,7 @@
     const q = name => mountEl.querySelector(`[data-sr="${name}"]`);
     const pad = q('pad'), thumb = q('thumb'), modeDot = q('modeDot'), modeSpot = q('modeSpot');
     const notesBtn = q('toggleNotes'), notesCard = q('notesCard');
+    const gridBtn = q('toggleGrid'), fullBtn = q('toggleFull');
     const deckBar = q('deckBar'), deckBarTitle = q('deckBarTitle'), deckBarBadge = q('deckBarBadge');
     const installTip = q('installTip');
     const picker = mountSlidePicker(q('chooseSlide'), sendMsg);
@@ -527,9 +562,18 @@
       notesOpen = !notesOpen;
       notesCard.style.display = notesOpen ? 'block' : 'none';
       notesBtn.setAttribute?.('aria-expanded', String(notesOpen));
-      notesBtn.style.background = notesOpen ? '#1d5ca8' : '#1e293b';
-      notesBtn.style.color = notesOpen ? '#fff' : '#94a3b8';
-      notesBtn.style.borderColor = notesOpen ? 'transparent' : '#334155';
+    });
+
+    gridBtn?.addEventListener('click', () => {
+      if (gridBtn.disabled) return;
+      navigator.vibrate?.(10);
+      sendMsg({ type: 'view', action: 'grid' });
+    });
+
+    fullBtn?.addEventListener('click', () => {
+      if (fullBtn.disabled) return;
+      navigator.vibrate?.(10);
+      sendMsg({ type: 'view', action: 'fullscreen' });
     });
 
     q('openSettings')?.addEventListener('click', () => onOpenSettings?.());
@@ -647,9 +691,12 @@
 
     function setConnectionStatus(status, peers, customLabel) {
       if (isSim) return;
-      picker.setConnected(status === 'connected' && peers > 0);
+      const isLive = status === 'connected' && peers > 0;
+      picker.setConnected(isLive);
+      if (gridBtn) gridBtn.disabled = !isLive;
+      if (fullBtn) fullBtn.disabled = !isLive;
       const el = q('conn');
-      if (status === 'connected' && peers > 0) {
+      if (isLive) {
         el.style.color = '#86efac';
         el.innerHTML = `<span style="width:8px;height:8px;flex:none;border-radius:9999px;background:#22c55e"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(customLabel || 'Connected to Projector')}</span>`;
       } else if (status === 'connected') {
@@ -674,6 +721,8 @@
 
     function resetState(metaText) {
       picker.reset(metaText);
+      gridBtn?.setAttribute('aria-pressed', 'false');
+      fullBtn?.setAttribute('aria-pressed', 'false');
       const notesEl = q('notes');
       if (notesEl) notesEl.textContent = 'Waiting for presentation…';
       const box = q('controls');
@@ -683,6 +732,8 @@
 
     function renderState(st) {
       picker.renderState(st);
+      if (gridBtn) gridBtn.setAttribute('aria-pressed', String(Boolean(st.gridOpen)));
+      if (fullBtn) fullBtn.setAttribute('aria-pressed', String(Boolean(st.fullscreen)));
       q('notes').textContent = st.notes || 'No speaker notes on this slide.';
 
       const box = q('controls');
@@ -1667,7 +1718,7 @@
      ========================================================================== */
   function init(opts = {}) {
     injectStyles();
-    const { stageSelector = '#slideStage', getState, onNav, onAction, onStatusChange, bindKeyR = true, gesture = {} } = opts;
+    const { stageSelector = '#slideStage', fullscreenSelector = '', getState, onNav, onAction, onGrid, onFullscreen, onStatusChange, bindKeyR = true, gesture = {} } = opts;
     const gestureOpts = {
       activateRadius: Number(gesture.activateRadius) > 0 ? Number(gesture.activateRadius) : 0.045,
       deactivateRadius: Number(gesture.deactivateRadius) > 0 ? Number(gesture.deactivateRadius) : 0.09
@@ -1726,6 +1777,7 @@
     let ws = null, reconnectTimer = null, connectTimer = null, remoteCount = 0;
     let modalEl = null, simEl = null, simUI = null, laserEl = null, laserVis = null, laserTimer = null;
     let hudEl = null, activeGesture = null, hoveredEl = null;
+    let stageFsActive = false, fsBackdropEl = null, fsStageEl = null, builtinGridEl = null;
     const manualGestures = [];
 
     function ensureLaser() {
@@ -1938,6 +1990,154 @@
       };
     }
 
+    function isNativeFullscreen() {
+      return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    function enterStageFullscreen() {
+      const stage = document.querySelector(stageSelector);
+      if (!stage) return;
+      if (!fsBackdropEl) {
+        fsBackdropEl = document.createElement('div');
+        fsBackdropEl.className = 'sr-fs-backdrop';
+        document.body.appendChild(fsBackdropEl);
+      }
+      if (fsStageEl && fsStageEl !== stage) fsStageEl.classList.remove('sr-fs-stage');
+      fsStageEl = stage;
+      fsStageEl.classList.add('sr-fs-stage');
+      document.documentElement.classList.add('sr-stage-fs-active');
+      stageFsActive = true;
+    }
+
+    function exitStageFullscreen() {
+      if (fsStageEl) {
+        fsStageEl.classList.remove('sr-fs-stage');
+        fsStageEl = null;
+      }
+      if (fsBackdropEl) {
+        fsBackdropEl.remove();
+        fsBackdropEl = null;
+      }
+      document.documentElement.classList.remove('sr-stage-fs-active');
+      stageFsActive = false;
+    }
+
+    function closeBuiltinGrid() {
+      if (builtinGridEl) {
+        builtinGridEl.remove();
+        builtinGridEl = null;
+      }
+    }
+
+    function isDeckGridOpen() {
+      if (builtinGridEl) return true;
+      const m = document.getElementById('gridModal');
+      if (!m) return false;
+      if (m.hidden || m.classList.contains('hidden')) return false;
+      try { return getComputedStyle(m).display !== 'none'; } catch { return true; }
+    }
+
+    function toggleBuiltinGrid(force) {
+      const wantOpen = typeof force === 'boolean' ? force : !builtinGridEl;
+      if (!wantOpen) {
+        closeBuiltinGrid();
+        return;
+      }
+      closeBuiltinGrid();
+      const st = typeof getState === 'function' ? (getState() || {}) : {};
+      const total = Number.isSafeInteger(st.total) && st.total > 0 ? st.total : 0;
+      const currentIdx = Number.isInteger(st.index) ? st.index : (Number.isInteger(st.id) ? st.id - 1 : -1);
+      const titles = Array.isArray(st.slideTitles) ? st.slideTitles : [];
+      const overlay = document.createElement('div');
+      overlay.className = 'sr-grid-overlay';
+      overlay.innerHTML = `<div class="sr-grid-panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <div>
+            <div style="font-size:16px;font-weight:800">Slide Overview${total ? ` (${total} slides)` : ''}</div>
+            <div style="font-size:12px;color:#5b6472;margin-top:2px">Click any slide to jump directly</div>
+          </div>
+          <button type="button" data-sr-grid-close class="sr-btn" style="background:#f1f5f9;color:#14213d">Close (Esc)</button>
+        </div>
+        <div class="sr-grid-cards"></div>
+      </div>`;
+      const cardsEl = overlay.querySelector('.sr-grid-cards');
+      for (let i = 0; i < total; i++) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'sr-grid-card';
+        if (i === currentIdx) card.setAttribute('aria-current', 'page');
+        const t = titles[i] || `Slide ${i + 1}`;
+        card.innerHTML = `<div style="font-size:11px;font-weight:800;color:#1d5ca8;font-family:ui-monospace,Menlo,monospace;margin-bottom:4px">#${i + 1}</div>
+          <div style="font-size:12.5px;font-weight:600;line-height:1.3">${esc(t)}</div>`;
+        card.addEventListener('click', () => {
+          closeBuiltinGrid();
+          onNav?.('goto', i);
+          sync();
+        });
+        cardsEl.appendChild(card);
+      }
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) { closeBuiltinGrid(); sync(); }
+      });
+      overlay.querySelector('[data-sr-grid-close]')?.addEventListener('click', () => {
+        closeBuiltinGrid();
+        sync();
+      });
+      document.body.appendChild(overlay);
+      builtinGridEl = overlay;
+    }
+
+    function toggleGridRemote(force) {
+      if (typeof onGrid === 'function') {
+        onGrid(force);
+      } else if (typeof global.toggleGrid === 'function') {
+        global.toggleGrid(force);
+      } else {
+        toggleBuiltinGrid(force);
+      }
+      sync();
+    }
+
+    function toggleFullscreenRemote(force) {
+      const currentlyFull = isNativeFullscreen() || stageFsActive;
+      const wantOpen = typeof force === 'boolean' ? force : !currentlyFull;
+      if (typeof onFullscreen === 'function') {
+        onFullscreen(wantOpen);
+        sync();
+        return;
+      }
+      if (!wantOpen) {
+        if (isNativeFullscreen()) {
+          const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+          Promise.resolve().then(() => exitFn?.call(document)).catch(() => {}).finally(() => {
+            exitStageFullscreen();
+            sync();
+          });
+        } else {
+          exitStageFullscreen();
+          sync();
+        }
+        return;
+      }
+      const targetEl = (fullscreenSelector ? document.querySelector(fullscreenSelector) : null) ||
+        document.querySelector('#stageWrap') ||
+        document.querySelector(stageSelector) ||
+        document.documentElement;
+      const reqFn = targetEl && (targetEl.requestFullscreen || targetEl.webkitRequestFullscreen);
+      if (typeof reqFn === 'function') {
+        Promise.resolve().then(() => reqFn.call(targetEl)).then(() => {
+          exitStageFullscreen();
+          sync();
+        }).catch(() => {
+          enterStageFullscreen();
+          sync();
+        });
+      } else {
+        enterStageFullscreen();
+        sync();
+      }
+    }
+
     function handleCommand(msg) {
       if (!msg || !msg.type) return;
       const stage = document.querySelector(stageSelector);
@@ -1949,7 +2149,16 @@
       } else if (msg.type === 'nav') {
         deactivateGesture();
         hideLaser();
+        closeBuiltinGrid();
         onNav?.(msg.action, msg.index);
+      } else if (msg.type === 'view') {
+        if (msg.action === 'grid') {
+          deactivateGesture();
+          hideLaser();
+          toggleGridRemote(typeof msg.open === 'boolean' ? msg.open : undefined);
+        } else if (msg.action === 'fullscreen') {
+          toggleFullscreenRemote(typeof msg.open === 'boolean' ? msg.open : undefined);
+        }
       } else if (msg.type === 'pointer_tap') {
         if (!stage) return;
         const measured = measureControls(stage, msg.x, msg.y);
@@ -2039,7 +2248,13 @@
         deactivateGesture();
       }
       if (typeof getState !== 'function') return;
-      const st = { type: 'state', deckTitle: getDeckTitle(), ...getState() };
+      const st = {
+        type: 'state',
+        deckTitle: getDeckTitle(),
+        gridOpen: isDeckGridOpen(),
+        fullscreen: isNativeFullscreen() || stageFsActive,
+        ...getState()
+      };
       if (ws && ws.readyState === WebSocket.OPEN) {
         try { ws.send(JSON.stringify(st)); } catch {}
       }
@@ -2283,9 +2498,23 @@
       document.addEventListener('keydown', (e) => {
         if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
         if (e.key === 'r' || e.key === 'R') openModal();
-        else if (e.key === 'Escape') { deactivateGesture(); closeModal(); }
+        else if (e.key === 'Escape') {
+          const hadViewOverlay = Boolean(builtinGridEl || stageFsActive);
+          deactivateGesture();
+          closeModal();
+          closeBuiltinGrid();
+          exitStageFullscreen();
+          if (hadViewOverlay) sync();
+        }
       });
     }
+
+    const onFullscreenChange = () => {
+      if (isNativeFullscreen() && stageFsActive) exitStageFullscreen();
+      sync();
+    };
+    document.addEventListener?.('fullscreenchange', onFullscreenChange);
+    document.addEventListener?.('webkitfullscreenchange', onFullscreenChange);
 
     global.addEventListener?.('focus', () => { if (ws && ws.readyState === WebSocket.OPEN) sync(); });
     document.addEventListener?.('visibilitychange', () => {
@@ -2299,6 +2528,8 @@
       closeModal,
       openSimulator,
       hideLaser,
+      toggleGrid: toggleGridRemote,
+      toggleFullscreen: toggleFullscreenRemote,
       registerGesture,
       deactivateGesture,
       getActiveGesture: () => activeGesture ? { el: activeGesture.el, type: activeGesture.type, config: activeGesture.config } : null

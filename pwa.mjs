@@ -107,7 +107,7 @@ export function renderManifest() {
 }
 
 export function renderServiceWorker() {
-  return `const CACHE_NAME = 'slides-remote-pwa-v1';
+  return `const CACHE_NAME = 'slides-remote-pwa-v2';
 const CACHEABLE = new Set(['/app', '/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png', '/remote.js']);
 
 self.addEventListener('install', (event) => {
@@ -180,9 +180,19 @@ export function renderMobileControllerPage({ inlineRemoteJs = null, defaultRelay
       font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: #0b1120;
       color: #f1f5f9;
+      width: 100%;
+      height: 100%;
       min-height: 100dvh;
+      overflow: hidden;
       overscroll-behavior: none;
       -webkit-tap-highlight-color: transparent;
+    }
+    #sr-mobile-root {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
     }
     input[type="range"] { accent-color: #1d5ca8; }
   </style>

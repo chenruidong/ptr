@@ -449,6 +449,7 @@
       const m = document.getElementById('gridModal'), open = typeof force === 'boolean' ? force : m.classList.contains('hidden');
       m.classList.toggle('hidden', !open);
       if (open) document.getElementById('gridCards').innerHTML = SLIDES.map((s, i) => `<button onclick="goToSlide(${i})" class="text-left p-3 rounded-xl border transition ${i===currentSlide?'border-[#1d5ca8] bg-[#dcebfa]/20':'border-[#d9d2c7] hover:border-[#1d5ca8]'}"><div class="flex items-center justify-between text-[11px] mb-1"><span class="mono font-bold text-[#1d5ca8]">#${s.id}</span><span class="text-[10px] px-1.5 py-0.5 rounded ${s.isReveal?'bg-[#dcebfa] text-[#1d5ca8] font-bold':'bg-[#ece8e1] text-[#5b6472]'}">${s.isReveal?'LIVE':s.section.split('·')[0]}</span></div><div class="text-xs font-semibold line-clamp-2">${s.title}</div></button>`).join('');
+      if (typeof remote !== 'undefined') remote.sync();
     }
     function toggleHandout(open) {
       handoutOpen = open;
