@@ -107,7 +107,7 @@ export function renderManifest() {
 }
 
 export function renderServiceWorker() {
-  return `const CACHE_NAME = 'slides-remote-pwa-v2';
+  return `const CACHE_NAME = 'slides-remote-pwa-v3';
 const CACHEABLE = new Set(['/app', '/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png', '/remote.js']);
 
 self.addEventListener('install', (event) => {

@@ -189,6 +189,16 @@
       .sr-view-btn[aria-pressed="true"], .sr-view-btn[aria-expanded="true"] { background:#1d5ca8; border-color:#60a5fa; color:#fff; }
       .sr-view-btn:disabled { opacity:.45; cursor:default; }
       .sr-sim-wrap .sr-view-btn { min-height:30px; font-size:11px; padding:4px 8px; border-radius:8px; }
+      .sr-phone-grid { flex:1; min-height:165px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-content:start; gap:8px; padding:8px; border-radius:14px; background:#020617; border:2px solid #1d5ca8; }
+      .sr-phone-grid.numbered { grid-template-columns:repeat(4,minmax(0,1fr)); }
+      .sr-sim-wrap .sr-phone-grid { max-height:220px; min-height:165px; }
+      .sr-phone-grid-card { cursor:pointer; display:flex; flex-direction:column; justify-content:flex-start; gap:4px; min-height:74px; padding:9px 10px; border-radius:10px; background:#1e293b; border:1px solid #334155; color:#f1f5f9; text-align:left; font:inherit; touch-action:manipulation; user-select:none; -webkit-user-select:none; transition:background .1s ease, border-color .1s ease, transform .08s ease; }
+      .sr-phone-grid-card:active { transform:scale(0.97); }
+      .sr-phone-grid-card[aria-current="page"] { background:#1d4e89; border-color:#93c5fd; box-shadow:inset 0 0 0 1px rgba(147,197,253,.4); color:#fff; }
+      .sr-phone-grid.numbered .sr-phone-grid-card { align-items:center; justify-content:center; min-height:48px; text-align:center; }
+      .sr-phone-grid-num { flex:none; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; line-height:1.2; font-weight:800; color:#93c5fd; }
+      .sr-phone-grid-card[aria-current="page"] .sr-phone-grid-num { color:#e0f2fe; }
+      .sr-phone-grid-title { flex:none; font-size:12px; font-weight:600; line-height:1.3; max-height:2.6em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
       .sr-deck-bar { display:none; align-items:center; justify-content:space-between; gap:8px; width:100%; flex-shrink:0; padding:7px 11px; border-radius:10px; background:rgba(29,92,168,.22); border:1px solid rgba(96,165,250,.45); color:#e0f2fe; font:inherit; font-size:12px; cursor:pointer; text-align:left; }
       .sr-deck-bar-title { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
       .sr-deck-bar-badge { flex:none; font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:9999px; background:#1d5ca8; color:#fff; }
@@ -528,7 +538,7 @@
 
       <div data-sr="controls" style="display:none;border-radius:12px;background:rgba(23,37,84,.65);border:1px solid #1d5ca8;padding:9px 10px;flex-direction:column;gap:8px;flex-shrink:0"></div>
 
-      <div style="display:flex;flex-direction:column;${isSim ? '' : 'flex:1;min-height:0;'}">
+      <div data-sr="padPanel" style="display:flex;flex-direction:column;${isSim ? '' : 'flex:1;min-height:0;'}">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;font-size:11px;color:#94a3b8;flex-shrink:0">
           <span style="font-weight:600">Touchpad Laser Pointer</span>
           <div style="display:flex;gap:4px">
@@ -543,6 +553,14 @@
         </div>
       </div>
 
+      <div data-sr="gridPanel" style="display:none;flex-direction:column;${isSim ? '' : 'flex:1;min-height:0;'}">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;font-size:11px;color:#94a3b8;flex-shrink:0">
+          <span data-sr="gridPanelTitle" style="font-weight:700;color:#93c5fd">Slide Grid · Tap a slide to jump</span>
+          <button type="button" data-sr="closeGridPanel" style="cursor:pointer;border:1px solid #334155;padding:3px 9px;border-radius:6px;font-size:10.5px;font-weight:700;background:#1e293b;color:#cbd5e1">Pointer</button>
+        </div>
+        <div data-sr="phoneGrid" class="sr-phone-grid" role="region" aria-label="Slide grid"></div>
+      </div>
+
       <div style="display:grid;grid-template-columns:1fr 1.85fr;gap:10px;flex-shrink:0">
         <button data-sr="prev" class="sr-nav-btn" style="${prevStyle}">← Prev</button>
         <button data-sr="next" class="sr-nav-btn" style="${nextStyle}">Next →</button>
@@ -551,12 +569,88 @@
 
     const q = name => mountEl.querySelector(`[data-sr="${name}"]`);
     const pad = q('pad'), thumb = q('thumb'), modeDot = q('modeDot'), modeSpot = q('modeSpot');
+    const padPanel = q('padPanel'), gridPanel = q('gridPanel'), phoneGrid = q('phoneGrid'), gridPanelTitle = q('gridPanelTitle');
     const notesBtn = q('toggleNotes'), notesCard = q('notesCard');
     const gridBtn = q('toggleGrid'), fullBtn = q('toggleFull');
     const deckBar = q('deckBar'), deckBarTitle = q('deckBarTitle'), deckBarBadge = q('deckBarBadge');
     const installTip = q('installTip');
     const picker = mountSlidePicker(q('chooseSlide'), sendMsg);
     picker.setConnected(isSim);
+
+    let lastRenderedState = null;
+    let phoneGridOpen = false;
+    let serverControlsGrid = false;
+
+    function getStateCurrentIndex(st) {
+      if (!st) return -1;
+      if (Number.isInteger(st.index)) return st.index;
+      if (Number.isInteger(st.id)) return st.id - 1;
+      return -1;
+    }
+
+    function renderPhoneGrid(st, scrollToActive) {
+      if (!phoneGrid) return;
+      const total = Number.isSafeInteger(st?.total) && st.total > 0 ? st.total : 0;
+      const titles = Array.isArray(st?.slideTitles) && st.slideTitles.length === total ? st.slideTitles : null;
+      const currentIdx = getStateCurrentIndex(st);
+      if (gridPanelTitle) {
+        gridPanelTitle.textContent = total ? `Slide Grid (${total}) · Tap to jump` : 'Slide Grid · Tap to jump';
+      }
+      phoneGrid.classList.toggle('numbered', !titles);
+      if (total === 0) {
+        phoneGrid.innerHTML = '<div style="grid-column:1 / -1;padding:18px;text-align:center;font-size:12.5px;color:#94a3b8">No slides reported yet.</div>';
+        return;
+      }
+      // Rebuild cleanly when count or layout mode changes; otherwise update in place to preserve scroll
+      const hasTitleEl = Boolean(phoneGrid.firstElementChild?.querySelector?.('.sr-phone-grid-title'));
+      const needsRebuild = phoneGrid.childElementCount !== total || !phoneGrid.firstElementChild?.dataset?.gridIndex || hasTitleEl !== Boolean(titles);
+      if (needsRebuild) {
+        phoneGrid.innerHTML = '';
+        for (let i = 0; i < total; i++) {
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'sr-phone-grid-card';
+          card.dataset.gridIndex = String(i);
+          const numEl = document.createElement('span');
+          numEl.className = 'sr-phone-grid-num';
+          numEl.textContent = `#${i + 1}`;
+          card.appendChild(numEl);
+          if (titles) {
+            const titleEl = document.createElement('span');
+            titleEl.className = 'sr-phone-grid-title';
+            titleEl.textContent = titles[i] || `Slide ${i + 1}`;
+            card.appendChild(titleEl);
+          }
+          phoneGrid.appendChild(card);
+        }
+      }
+      for (let i = 0; i < total; i++) {
+        const card = phoneGrid.children[i];
+        const title = titles ? (titles[i] || `Slide ${i + 1}`) : '';
+        if (titles) {
+          const titleEl = card.querySelector('.sr-phone-grid-title');
+          if (titleEl && titleEl.textContent !== title) titleEl.textContent = title;
+        }
+        card.setAttribute('aria-label', `Slide ${i + 1}${title ? ' · ' + title : ''}`);
+        if (i === currentIdx) card.setAttribute('aria-current', 'page');
+        else card.removeAttribute('aria-current');
+      }
+      if (scrollToActive) {
+        const cur = phoneGrid.querySelector('[aria-current="page"]');
+        cur?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+      }
+    }
+
+    function setPhoneGridVisible(open, st) {
+      const wasOpen = phoneGridOpen;
+      phoneGridOpen = Boolean(open);
+      gridBtn?.setAttribute('aria-pressed', String(phoneGridOpen));
+      if (padPanel) padPanel.style.display = phoneGridOpen ? 'none' : 'flex';
+      if (gridPanel) gridPanel.style.display = phoneGridOpen ? 'flex' : 'none';
+      if (phoneGridOpen) {
+        renderPhoneGrid(st || lastRenderedState, !wasOpen);
+      }
+    }
 
     notesBtn?.addEventListener('click', () => {
       notesOpen = !notesOpen;
@@ -568,6 +662,28 @@
       if (gridBtn.disabled) return;
       navigator.vibrate?.(10);
       sendMsg({ type: 'view', action: 'grid' });
+      if (!serverControlsGrid) setPhoneGridVisible(!phoneGridOpen);
+    });
+
+    q('closeGridPanel')?.addEventListener('click', () => {
+      navigator.vibrate?.(10);
+      sendMsg({ type: 'view', action: 'grid', open: false });
+      setPhoneGridVisible(false);
+    });
+
+    phoneGrid?.addEventListener('click', (e) => {
+      const card = e.target.closest?.('[data-grid-index]');
+      if (!card) return;
+      const index = Number(card.dataset.gridIndex);
+      if (!Number.isInteger(index) || index < 0) return;
+      navigator.vibrate?.(12);
+      const cur = getStateCurrentIndex(lastRenderedState);
+      if (index === cur) {
+        sendMsg({ type: 'view', action: 'grid', open: false });
+      } else {
+        sendMsg({ type: 'nav', action: 'goto', index });
+      }
+      setPhoneGridVisible(false);
     });
 
     fullBtn?.addEventListener('click', () => {
@@ -720,8 +836,10 @@
     }
 
     function resetState(metaText) {
+      lastRenderedState = null;
+      serverControlsGrid = false;
       picker.reset(metaText);
-      gridBtn?.setAttribute('aria-pressed', 'false');
+      setPhoneGridVisible(false);
       fullBtn?.setAttribute('aria-pressed', 'false');
       const notesEl = q('notes');
       if (notesEl) notesEl.textContent = 'Waiting for presentation…';
@@ -731,8 +849,14 @@
     }
 
     function renderState(st) {
+      lastRenderedState = st;
       picker.renderState(st);
-      if (gridBtn) gridBtn.setAttribute('aria-pressed', String(Boolean(st.gridOpen)));
+      if ('gridOpen' in st) {
+        serverControlsGrid = true;
+        setPhoneGridVisible(Boolean(st.gridOpen), st);
+      } else if (phoneGridOpen) {
+        renderPhoneGrid(st, false);
+      }
       if (fullBtn) fullBtn.setAttribute('aria-pressed', String(Boolean(st.fullscreen)));
       q('notes').textContent = st.notes || 'No speaker notes on this slide.';
 
@@ -2151,6 +2275,9 @@
         hideLaser();
         closeBuiltinGrid();
         onNav?.(msg.action, msg.index);
+        if (msg.action === 'goto' && isDeckGridOpen()) {
+          toggleGridRemote(false);
+        }
       } else if (msg.type === 'view') {
         if (msg.action === 'grid') {
           deactivateGesture();
