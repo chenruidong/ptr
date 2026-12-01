@@ -115,9 +115,59 @@ A standalone LiveDeck projector can use the Worker as its relay, show a public a
 or drawing strokes from phones on cellular. The audience scans once and follows the active slide.
 The presenter pairs separately through `/remote`.
 
-`cloudflare-worker/join.html` is the standalone participant page from LiveDeck's `src/livedeck/web/join.html`.
-Keep the copies in sync when the audience protocol or phone UI changes. Wrangler includes this HTML text
-module when deploying the Worker.
+`cloudflare-worker/join.html` contains the participant UI shared with LiveDeck's `src/livedeck/web/join.html`.
+Keep the shared participant protocol and controls in sync when either changes. This repository also supplies
+the BOOST handout link in the outer join page. Wrangler bundles the join page as an HTML text module.
+
+### Browse the BOOST audience slides
+
+Open [the single-file reader](audience/export/index.html) in a browser. This synthetic preview follows
+the working talk's 26 numbered positions with a fictional example. On the start screen, choose **Browse**
+or **Search**. On any slide, **Ask about this slide** searches across the saved deck and links to
+supporting excerpts. **Copy question + slide context** copies the question and the displayed slide for
+manual use in another app. Previous, Next, left/right arrow keys and the slide picker support navigation.
+Append `#slide-12` to the filename or served URL to open slide 12 directly.
+
+To rehearse the audience entry point from an isolated checkout, run these commands from the repository root.
+
+```sh
+python3 audience/build.py --check
+HOST=127.0.0.1 PORT=8797 node server.mjs
+```
+
+Open [the local audience page](http://127.0.0.1:8797/decks/join.html?talk=mit-boost-2026) and select
+**Browse slides**. The link opens a separate tab. **Save HTML** on its start screen downloads the
+original reader for offline use. Stop the rehearsal with Ctrl+C.
+
+The talk's existing QR invitations identify a room. When the join page receives the talk's plot ballot
+or maze activity (including their results), it adds the fixed handout link for the rest of that tab's
+session. A talk that reuses the same activity identifiers and content can also match. The explicit
+`?talk=mit-boost-2026` invitation selects the reader before a room is connected. A local launcher that
+supplies its own `decks/join.html` continues to use that copy.
+
+The exporter reads only [the audience content](audience/content.json) and [the reader template](audience/reader.html.in).
+The build pins both reviewed inputs. It accepts plain text, approved public references, reviewed FAQ entries
+and figures encoded as labeled bar values. For a release, confirm the talk revision, review each slide's
+text and visual for audience distribution, and enter the approved material in the content file. Further
+figure types need an explicit renderer and visual review. Review and update the corresponding SHA-256 pins
+in [the builder](audience/build.py) when those inputs change. The preview contains no FAQ entries.
+
+```sh
+python3 audience/build.py
+python3 audience/build.py --check
+python3 tests/test_audience_export.py
+python3 tests/test_audience_browser.py
+```
+
+The build and package checks use standard-library Python on macOS or Linux. Browser tests use Node and
+Python Playwright with Chromium. Set `AUDIENCE_SCREENSHOTS` to a new directory for optional visual review
+sheets (requires Pillow). For an audience archive, run the following with a new destination. The ZIP
+contains a single `index.html`.
+
+```sh
+python3 audience/build.py --archive /tmp/boost-audience.zip
+python3 audience/build.py --check-archive /tmp/boost-audience.zip
+```
 
 ### Saved iPhone Web App (Skip QR Pairing for All Future Talks)
 
