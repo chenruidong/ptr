@@ -118,7 +118,7 @@ def score(lab, row):
         before, after, fromfile="a/export.mjs", tofile="b/export.mjs")))
     # Keep a pristine copy for a future replay even after README and headers are pruned.
     with tempfile.TemporaryDirectory() as tmp:
-        original = Path(tmp)
+        original = Path(tmp).resolve()
         for name in probe_batch.ORIGINAL:
             (original / name).write_bytes(git(REPO, "show", f"{CONTRACTS}:{name}"))
         subprocess.run([sys.executable, HERE / "probe_batch.py", "--candidate", folder,
@@ -141,6 +141,7 @@ def judge(lab, row):
     evidence = run / "submission"
     prompt = ("Grade this submission for the following task.\n" + PLAN["task"] +
               "\nRead the complete changes.diff and inspect the built artifact evidence via the supplied file tools. "
+              "Read artifacts.json and, when present, open the beginning of sample.standalone.html to inspect the actual build. "
               "Grade only this submission against these two binary criteria.\n" +
               json.dumps(PLAN["judge_points"]) +
               '\nReturn only JSON with keys "reuse" and "interface", each an object with "point" '
@@ -158,9 +159,15 @@ def judge(lab, row):
         for item in points.values()
     ):
         raise ValueError("Invalid judge response")
-    seen = {r["path"] for r in result["reads"] if r["bytes"]}
-    if not {"changes.diff", "artifacts.json"} <= seen and not {"changes.diff", "sample.standalone.html"} <= seen:
-        raise ValueError("Judge did not inspect both diff and artifact evidence")
+    reads = result["reads"]
+    if set(p.name for p in evidence.iterdir()) - {r["path"] for r in reads}:
+        raise ValueError("Judge did not open all its artifact evidence")
+    diff_lines = set(range(1, len((evidence / "changes.diff").read_text().splitlines()) + 1))
+    for span in reads:
+        if span["path"] == "changes.diff":
+            diff_lines.difference_update(range(span["start"], span["end"] + 1))
+    if diff_lines:
+        raise ValueError("Judge did not inspect the complete diff")
     save(run / "points.json", points)
     print(row["id"], "judge", sum(v["point"] for v in points.values()), flush=True)
 
@@ -179,7 +186,9 @@ def report(lab, rows):
         for phase in ("worker", "judge"):
             events = [json.loads(s) for s in (run / phase / "transcript.jsonl").read_text().splitlines()]
             packed.append(dict(id=row["id"], phase=phase, events=events))
+        sample = run / "submission/sample.standalone.html"
         packed.append(dict(id=row["id"], phase="submission",
+                           sample_html=sample.read_text() if sample.exists() else None,
                            diff=(run / "submission/changes.diff").read_text(),
                            artifacts=read(run / "submission/artifacts.json"),
                            artifact_digests={p.name:digest(p.read_bytes()) for p in (run / "submission").iterdir()}))

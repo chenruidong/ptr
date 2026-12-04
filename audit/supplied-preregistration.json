@@ -1,0 +1,17 @@
+{
+  "mode": "supplied",
+  "purpose": "Independent secondary forced-exposure block, added after primary availability-only workers did not open README.md. Registered before any supplemental worker or judge. Estimates the effect of supplying repository prose when optional discovery produces no exposure.",
+  "primary_sha256": "0e38055e08e59d049cbb8e9c42b3d2d6694726cde1f4eddb0c9bc6c55c13893b",
+  "driver_sha256": "8f7621a4b54a96d53b1bd703b318b9c1dfbf606181a35cce65cd47bf63498a7c",
+  "inherit": "Use the frozen primary task text, worker instructions, models, broker, three source commits, eight automated probes and two binary judge criteria. Reuse the same cleanliness, exposure audit, invalidation, retry, stripping and blind evidence rules. Fresh workers and judges, no carry-over, and no worker feedback.",
+  "design": "Nine supplemental workers. Each of three waves contains one A (full committed README), one B (committed domain lines), and one C (no README). Start from identical history-free condition commits as the primary. Each run has its own checkout and thread. Use a separate lab directory and independent masked run IDs.",
+  "seed": 76139,
+  "assignment": "CPython random.Random(seed). For each wave 1 through 3, shuffle A, B, C in starting alphabetical order. Assign each in that order an opaque r plus its next 32 pseudorandom bits in eight lowercase hex digits. The mapping is available to the controller only.",
+  "prefix": "\n\nRepository context supplied for this checkout follows.\n<repository_context>\n",
+  "suffix": "</repository_context>",
+  "intervention": "After the primary prompt, append prefix + UTF-8 bytes from git show HEAD:README.md + suffix, including any original terminal newline. For C supply zero payload bytes and the same delimiters. Record supplied bytes/hash from the actual checkout and verify against the logged startup prompt. A later explicit file-tool read is a separate observation. The prompt contains no condition or run identifier.",
+  "blind": "Use the primary sanitized diff, artifact and model judge pipeline without a transcript, condition label or context payload. Independently shuffle nine masked submissions using the primary judge procedure in the new lab.",
+  "decision": "Report each worker score and the three medians independently. On this 10-point scale B replaces C only if median(B) >= median(C) + 2. A wins only if median(A) >= max(median(B),median(C)) + 2. Never pool across exposure modes, claim passage-level attribution, or override the primary decision. If the winners differ, qualify the result by availability versus direct supply and report both.",
+  "invalid": "Apply the primary invalidation and replacement rules. A payload missing, changed or given to the wrong arm invalidates the run. Incidental discovery, no extra README open, poor score or empty diff is valid. If nine valid supplemental observations are unavailable, report incompleteness and withhold a supplemental winner.",
+  "outputs": "Use a fresh lab distinct from primary. supplied.py handles prepare, worker and report. Original experiment.py handles score and judge. Preserve separate scorecard.json and transcripts.jsonl.gz; supplied scorecard carries mode and registration digest."
+}
