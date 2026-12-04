@@ -32,11 +32,14 @@ QUESTION = "Which slide compares a missing arrow and a missing point?"
 
 
 @contextmanager
-def rehearsal(directory):
+def rehearsal(directory, *, presenter_key="", wrangler=None):
     # Stage just the files used by the actual handlers. Never load a real .env
     # or open the presenter build, which would try to connect to its relays.
     (directory / "decks").mkdir()
-    for name in ["server.mjs", "cloudflare-worker/join.html", "audience/export/index.html"]:
+    files = ["server.mjs", "pwa.mjs", "remote.js", "cloudflare-worker/join.html", "audience/export/index.html"]
+    if wrangler:
+        files.extend(["cloudflare-worker/worker.js", "cloudflare-worker/wrangler.toml"])
+    for name in files:
         target = directory / name
         target.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(ROOT / name, target)
@@ -45,10 +48,18 @@ def rehearsal(directory):
         port = sock.getsockname()[1]
     origin = f"http://127.0.0.1:{port}"
     env = {"PATH": os.environ["PATH"], "HOST": "127.0.0.1", "PORT": str(port)}
-    with subprocess.Popen(["node", "server.mjs"], cwd=directory, env=env,
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+    env["PRESENTER_KEY"] = presenter_key
+    command = ["node", "server.mjs"]
+    if wrangler:
+        command = [wrangler, "dev", "--local", "--ip", "127.0.0.1", "--port", str(port),
+                   "--config", "cloudflare-worker/wrangler.toml", "--show-interactive-dev-session=false"]
+        env.update({"CI": "1", "WRANGLER_SEND_METRICS": "false", "XDG_CONFIG_HOME": str(directory),
+                    "WRANGLER_LOG_PATH": str(directory / "wrangler.log")})
+    with tempfile.TemporaryFile(mode="w+") as log, subprocess.Popen(
+        command, cwd=directory, env=env, stdout=log, stderr=log,
+    ) as process:
         try:
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 25
             while process.poll() is None and time.monotonic() < deadline:
                 try:
                     with urlopen(origin + PARTICIPANT_PATH, timeout=1) as response:
@@ -57,7 +68,8 @@ def rehearsal(directory):
                 except OSError:
                     time.sleep(.05)
             else:
-                raise RuntimeError("Isolated loopback rehearsal did not start.")
+                log.seek(0)
+                raise RuntimeError(f"Isolated loopback rehearsal did not start.\n{log.read()[-2500:]}")
             yield origin
         finally:
             process.terminate()
@@ -79,16 +91,17 @@ def expect_slide(page, number):
     expect_fit(page)
 
 
-def observe_network(context, origin=None):
+def observe_network(context, origin=None, *, allowed_file=None):
     """Fail even on attempted external requests, including in an offline context."""
     unexpected = []
     endpoint = urlsplit(origin).netloc if origin else None
 
     def request(route):
         url = urlsplit(route.request.url)
-        if (origin and url.scheme == "http" and url.netloc == endpoint) or (
-            not origin and url.scheme == "file"
-        ):
+        local_file = url.scheme == "file" and (
+            not origin or (allowed_file and url.geturl() == allowed_file.as_uri())
+        )
+        if local_file or (origin and url.scheme == "http" and url.netloc == endpoint):
             route.continue_()
         else:
             unexpected.append("request")
@@ -152,6 +165,13 @@ class AudienceFlow(unittest.TestCase):
             with rehearsal(work) as origin:
                 self.live_flow(origin, saved)
             self.offline_flow(saved)
+
+    @unittest.skipUnless(os.environ.get("WRANGLER_BIN"), "Set WRANGLER_BIN for local Worker checks")
+    def test_local_worker_participant_flow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with rehearsal(work, wrangler=os.environ["WRANGLER_BIN"]) as origin:
+                self.live_flow(origin, work / "worker.html")
 
     def test_source_and_reviewed_faq_search(self):
         with self.browser.new_context(offline=True, service_workers="block") as context:
