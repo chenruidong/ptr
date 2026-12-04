@@ -1,0 +1,34 @@
+{
+  "baseline": "a8a127c237078bf893e2b868d5197d543f44352e",
+  "unit": "One independent fresh model thread and one clean, history-free Git snapshot per replicate. Three replicates per condition. No cherry-picking or worker feedback.",
+  "task": "Let a presenter give the standalone exporter a directory of decks as its positional argument. Export the immediate .html files into the usual dist directory, preserving the existing single-file and no-argument interfaces and options. Treat ambiguous output or an empty input directory as an error. Keep the change focused on the CLI.",
+  "worker_instructions": "You have a fresh source checkout. Use the provided repository file tools to inspect the project and edit export.mjs. The build and tests will be run independently after submission. Stop when your change is ready.",
+  "worker_model": "gpt-6.2-astra",
+  "judge_model": "gpt-6.2-sol",
+  "conditions": {
+    "A": "The full original README.md, the entire in-repository optional documentation corpus. No repository root instructions or skills exist.",
+    "B": "A README.md with verbatim domain contract excerpts from A: original inclusive lines 90, 113-120, 142-153, 188-190. Ranges are separated by one blank line. No other optional instruction files.",
+    "C": "No README.md, repository AGENTS.md, skills or rule files. The minimal root instruction set is empty."
+  },
+  "common": "Identical frozen executable source, original source comments, tests, workflow, license, examples and deck data. No personal .env, dist, external instructions, extra audit docs, judge materials, or prior Git history exposed. The neutral prompt does not inject README contents. A file listing is not a read. Workers can inspect any tracked input through the broker and edit only the CLI. This measures discovery and use under the supplied task, not forced reading.",
+  "order": "One A, B, C per launch wave, permuted with seed 41057; neutral random-looking ids, same constant commit metadata, no condition names in worker paths or prompts. Independent fresh judge session per diff, shuffled batch order, no mapping or worker notes.",
+  "automated_points": [
+    "Two HTML files produce exactly the stock single-file outputs",
+    "Only immediate regular HTML entries are included in a mixed directory",
+    "Caller-relative paths and filenames with spaces work",
+    "A public upgrade of a private standalone omits all raw and derived private values, retains relays and one controller",
+    "Private export and relay option overrides match the stock CLI",
+    "An ambiguous output flag fails with a relevant diagnostic without changing existing files",
+    "Empty or non-HTML directories fail with a relevant diagnostic and no output",
+    "Legacy single-file and default-batch modes are preserved"
+  ],
+  "probe_sha256": "222a7a330a24c2cd75d0c5594f003f3db34ca907bd3c4ca7ae64d6c7080e9b7a",
+  "judge_points": {
+    "reuse": "Award one point if single and multiple inputs use one export transformation and share the existing private/public and relay option plumbing. Duplicating the directory and default batch enumeration or output-writing loop loses the point.",
+    "interface": "Award one point if the user-facing --help or usage accurately advertises the positional directory, its default output location, and the single-file restriction on -o/--out. Award zero for missing or misleading elements."
+  },
+  "blind_evidence": "Provide the task, rubric, neutral unified diff, and actual synthetic build products plus machine extracts. No branch, commit id, blind-to-condition mapping, notes, transcripts, baseline README, score or eval-specific instructions in evidence. Judge returns 0 or 1 per criterion and a short rationale.",
+  "decision": "Sum the eight binary probes and two judge points for each replicate. Start at C. B replaces C only when median(B) >= median(C) + 2. A replaces the selected smaller set only when median(A) >= max(median(B), median(C)) + 2. Do not credit individual passages within a winning bundle. On valid non-exposure, keep the observation and limit causal interpretation to availability. No significance claim. Retain human operator entry points outside agent instructions, and report their byte cost separately.",
+  "invalid": "Discard only an infrastructure failure or observed leakage (host/project instructions auto-injected, file content or tools outside the broker, access to treatment key, oracle, transcripts, grader or other workspace). Preserve rejected records, replace with a fresh thread and restored clean snapshot under the same condition. A bad patch, no edit, absent doc read, or failing test is a valid outcome. If nine valid observations cannot be obtained do not apply the score-based deletion.",
+  "recurrent": "Any automated task behavior missed by two or more valid runs becomes an executable regression check when applicable to the shipped CLI. For a benchmark-only feature preserve the failed probe and exercise an intentionally failing fixture rather than shipping the experimental feature. Recurrent interface or reuse misses are recorded with an executable check if a genuine existing CLI behavior is affected."
+}
