@@ -1,16 +1,3 @@
-/**
- * Cloudflare Worker + Durable Object relay & persistent iOS PWA for slides-remote.
- *
- * Uses SQLite-backed Durable Objects + WebSocket Hibernation API (supported on
- * the Cloudflare Workers Free plan). Protocol-identical to ../server.mjs,
- * supporting both per-session QR pairing and persistent-key multi-deck auto-pairing.
- *
- * Deploy:
- *   cd cloudflare-worker
- *   npx wrangler login
- *   npx wrangler deploy
- */
-
 import audiencePage from './join.html';
 import boostAudienceDeck from '../audience/export/index.html';
 import remoteScript from '../remote.js';

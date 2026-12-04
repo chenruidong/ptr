@@ -1,25 +1,4 @@
 #!/usr/bin/env node
-/**
- * export.mjs — Pack any slides-remote HTML deck into a single self-contained
- * .html file with remote.js, your Primary/Backup relay URLs, and (optionally)
- * derived persistent-key channel credentials baked in.
- *
- * Copy the exported .html file to any podium computer (no Node.js, no zip, no
- * Tailscale needed): it tries PRIMARY_RELAY first and automatically fails over
- * to BACKUP_RELAY (Cloudflare Worker) if your Tailnet machine is unreachable.
- * When PRESENTER_KEY is set in .env, only the derived channel credentials are
- * embedded (never the raw key) so your saved Slides Remote web app connects
- * automatically without scanning a QR code.
- *
- * Usage:
- *   node export.mjs                          # exports all ./decks/*.html into ./dist/
- *   node export.mjs decks/my-talk.html       # exports one deck into ./dist/
- *   node export.mjs decks/my-talk.html -o ~/Desktop/talk.html
- *   node export.mjs decks/my-talk.html --public   # omit persistent key (safe to share with audience)
- *   node export.mjs --setup-link             # print one-time phone app setup URL from .env
- *   node export.mjs --gen-key                # generate a new random PRESENTER_KEY
- */
-
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,7 +36,7 @@ function printHelp() {
   node export.mjs --gen-key               Generate a new random PRESENTER_KEY
 
 Options:
-  -o, --out <path>       Output file path (default: ./dist/<name>.standalone.html)
+  -o, --out <path>       Output file path (single deck only, default: ./dist/<name>.standalone.html)
   --primary <url>        Override PRIMARY_RELAY from .env
   --backup <url>         Override BACKUP_RELAY from .env
   --key <secret>         Override PRESENTER_KEY from .env
@@ -190,7 +169,9 @@ if (args.deck) {
     process.exit(1);
   }
   const files = fs.existsSync(DECKS_DIR)
-    ? fs.readdirSync(DECKS_DIR).filter(f => f.endsWith('.html')).sort()
+    ? fs.readdirSync(DECKS_DIR)
+        .filter(name => name.endsWith('.html') && fs.statSync(path.join(DECKS_DIR, name), { throwIfNoEntry: false })?.isFile())
+        .sort()
     : [];
   if (files.length === 0) {
     console.error(`No .html decks found in ${DECKS_DIR}`);

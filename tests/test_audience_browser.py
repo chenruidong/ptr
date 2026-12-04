@@ -283,7 +283,50 @@ class AudienceFlow(unittest.TestCase):
             download.save_as(saved)
             self.assertEqual(saved.read_bytes(), (ROOT / "audience/export/index.html").read_bytes())
             self.assertNotIn(personal_question.encode(), saved.read_bytes())
+            self.check_livedeck_drawing(host, remote)
             self.assertEqual(unexpected, [])
+
+    def check_livedeck_drawing(self, host, remote):
+        # start/after are publicState() snapshots around submit(message) from the
+        # versioned LiveDeck host in the fixture. Exercise the actual phone control.
+        fixture = json.loads((ROOT / "tests/fixtures/livedeck_drawing.json").read_text())
+        host.evaluate("""state => {
+            fixtureSocket.addEventListener('message', function receive(event) {
+                const message = JSON.parse(event.data);
+                if (message.type === 'stroke') {
+                    fixtureSocket.removeEventListener('message', receive);
+                    window.strokeReceived = message;
+                }
+            });
+            fixtureSocket.send(JSON.stringify(state));
+        }""", fixture["start"])
+        remote.get_by_role("button", name="Clay").click()
+        canvas = remote.get_by_label("Group drawing canvas", exact=False)
+        for key in ("Space", "ArrowRight", "Space"):
+            canvas.press(key)
+        host.wait_for_function("() => !!window.strokeReceived", timeout=5000)
+        event = host.evaluate("strokeReceived")
+        # The relay may add transport metadata. The host reads these message fields.
+        expected = fixture["message"]
+        for field in ("type", "key", "color", "points"):
+            self.assertEqual(event[field], expected[field], field)
+        for field in ("id", "client", "receipt"):
+            self.assertRegex(event[field], r"^[A-Za-z0-9_-]{1,80}$", field)
+        host.evaluate("""({after, receipt}) => {
+            fixtureSocket.send(JSON.stringify(after));
+            fixtureSocket.send(JSON.stringify({type:'receipt', key:after.key, receipt, accepted:true}));
+        }""", {"after": fixture["after"], "receipt": event["receipt"]})
+        expect(remote.get_by_text("Stroke added to the drawing.")).to_be_visible()
+
+        # A fresh participant can paint the cached host snapshot without drawing.
+        late = remote.context.new_page()
+        late.goto(remote.url)
+        expect(late.get_by_role("heading", name="Draw a line")).to_be_visible()
+        pixel = late.locator("canvas").evaluate("""canvas =>
+            [...canvas.getContext('2d').getImageData(canvas.width * .5125, canvas.height * .5, 1, 1).data]
+        """)
+        self.assertEqual(pixel, [184, 77, 47, 255])
+        late.close()
 
     def offline_flow(self, saved):
         with self.browser.new_context(viewport={"width": 320, "height": 740}, is_mobile=True,

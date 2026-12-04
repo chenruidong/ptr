@@ -1,21 +1,4 @@
 #!/usr/bin/env node
-/**
- * slides-remote — Zero-dependency HTTP + RFC-6455 WebSocket relay server.
- *
- * Serves any HTML deck in ./decks/, the drop-in /remote.js client, and a tiny
- * /remote mobile controller page, while relaying slide navigation, touchpad
- * laser pointer coordinates, speaker notes, and custom live-demo controls
- * between any projector browser and your smartphone.
- *
- * Designed to pair with Tailscale Funnel (`tailscale funnel --https=10000 8787`)
- * so the projector computer does NOT need Tailscale or any software installed.
- *
- * Usage:
- *   node server.mjs                          # serves deck index at / and all ./decks/*.html
- *   DECK=decks/starter.html node server.mjs  # serves a specific deck directly at /
- *   PORT=8787 HOST=127.0.0.1 node server.mjs
- */
-
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

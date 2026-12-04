@@ -1,0 +1,6 @@
+{
+  "upstream": {"revision": "659fce4e8037265975f34f0ca05e1919e9b52ed1", "path": "src/livedeck/web/js/audience.js"},
+  "start": {"type": "state", "key": "synthetic-drawing", "activity": {"kind": "draw", "prompt": "Draw a line"}, "counts": [], "strokes": [], "strokeCount": 0, "full": false},
+  "message": {"type": "stroke", "id": "synthetic-line", "client": "synthetic-client", "receipt": "synthetic-receipt", "key": "synthetic-drawing", "color": "#b84d2f", "points": [[0.5, 0.5], [0.525, 0.5]]},
+  "after": {"type": "state", "key": "synthetic-drawing", "activity": {"kind": "draw", "prompt": "Draw a line"}, "counts": [], "strokes": [{"color": "#b84d2f", "points": [[0.5, 0.5], [0.525, 0.5]]}], "strokeCount": 1, "full": false}
+}

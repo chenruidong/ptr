@@ -7,11 +7,15 @@ import subprocess
 import tempfile
 import unittest
 
-from playwright.sync_api import expect, sync_playwright
+try:
+    from playwright.sync_api import expect, sync_playwright
+except ImportError:
+    sync_playwright = None
 
 from test_audience_browser import ROOT, observe_network, rehearsal
 
 
+@unittest.skipUnless(sync_playwright, "Install Playwright and Chromium for the browser checks")
 class PresenterFlow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

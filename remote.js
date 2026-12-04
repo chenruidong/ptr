@@ -1,18 +1,5 @@
 /**
- * remote.js — Drop-in smartphone touch controller + laser pointer + QR pairing
- * for any HTML presentation. Zero external dependencies, zero CDN calls.
- *
- * Projector usage:
- *   <script src="/remote.js"></script>
- *   <script>
- *     const remote = SlideRemote.init({
- *       stageSelector: '#slideStage',
- *       getState: () => ({ id: 1, total: 10, section: 'Intro', title: 'Hello', notes: '...', controls: null }),
- *       onNav: (action, index) => { ... },
- *       onAction: (action, payload) => { ... }
- *     });
- *     // Call remote.sync() whenever slide or interactive state changes.
- *   </script>
+ * remote.js
  */
 (function (global) {
   'use strict';

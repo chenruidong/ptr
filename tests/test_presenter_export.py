@@ -103,6 +103,62 @@ class PresenterExportTests(unittest.TestCase):
         self.assertEqual(setup.query, "")
         self.assertEqual(parse_qs(setup.fragment), {"k": [KEY], "r": [PRIMARY]})
 
+    def test_output_override_requires_an_explicit_single_deck(self):
+        destination = self.root / "custom.html"
+        existing = self.root / "dist/starter.standalone.html"
+        existing.parent.mkdir()
+        existing.write_text("previous batch export")
+        for flag in ("-o", "--out"):
+            with self.subTest(flag=flag):
+                destination.write_text("keep this destination")
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    self.run_cli(flag, destination)
+                self.assertIn("single deck", error.exception.stderr.lower())
+                self.assertEqual(destination.read_text(), "keep this destination")
+                self.assertEqual(existing.read_text(), "previous batch export")
+                self.run_cli("decks/starter.html", flag, destination)
+                self.read_deck(destination)
+                self.assertEqual(existing.read_text(), "previous batch export")
+        help_text = self.run_cli("--help")
+        self.assertRegex(help_text, r"(?im)^\s*-o, --out[^\n]*single [^\n]*only")
+
+    def test_default_batch_exports_only_html_files(self):
+        decks = self.root / "decks"
+        subdir = decks / "folder.html"
+        subdir.mkdir()
+        shutil.copyfile(decks / "starter.html", subdir / "nested.html")
+        (decks / "alias.html").symlink_to("starter.html")
+        self.run_cli()
+        outputs = self.root / "dist"
+        self.assertEqual(sorted(path.name for path in outputs.iterdir()),
+                         ["alias.standalone.html", "starter.standalone.html"])
+        self.assertEqual(self.read_deck(outputs / "alias.standalone.html"),
+                         self.read_deck(outputs / "starter.standalone.html"))
+
+    def test_upgrade_legacy_runtime_preserves_surrounding_scripts(self):
+        before = 'window.deckLabel = "$&";'
+        after = "SlideRemote.init({});"
+        legacy = r'''<script>
+window.SLIDE_REMOTE_DEFAULTS={"room":"retired-room","token":"retired-token"};
+/**
+ * remote.js — Drop-in smartphone touch controller + laser pointer + QR pairing
+ * Projector usage:
+ *   <script src="/remote.js"><\/script>
+ */
+(function (global) {
+  global.SlideRemote = { legacyRuntime: true };
+})(window);
+</script>'''
+        (self.root / "old.html").write_text(f"<script>{before}</script>{legacy}<script>{after}</script>")
+        self.run_cli("old.html", "--public", "-o", "upgraded.html")
+        html, defaults = self.read_deck("upgraded.html")
+        self.assertEqual(defaults, {"relayBase": PRIMARY, "backupRelay": BACKUP})
+        first, runtime, last = Scripts(html).inline
+        self.assertEqual((first, last), (before, after))
+        self.assertIn("global.SlideRemote =", runtime)
+        for obsolete in ("retired-room", "retired-token", "legacyRuntime"):
+            self.assertNotIn(obsolete, html)
+
 
 if __name__ == "__main__":
     unittest.main()
