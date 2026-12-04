@@ -1,0 +1,182 @@
+{
+  "task": "Add a positional directory to the standalone exporter, with single-file and default-batch compatibility.",
+  "baseline": "a8a127c237078bf893e2b868d5197d543f44352e",
+  "contracts_commit": "f18fe31c44aad140d9b195d7d69b26fb03954590",
+  "inventory": "context-inventory.json",
+  "original_readme_groups": {
+    "R": 37,
+    "J": 8,
+    "E": 7
+  },
+  "pruned": {
+    "original_readme_bytes": 13937,
+    "operator_readme_bytes": 759,
+    "repo_agent_instruction_bytes": 0,
+    "redundant_header_bytes_removed": 3691
+  },
+  "worker": "gpt-6.2-astra",
+  "judge": "gpt-6.2-sol",
+  "scale": "Eight binary functional probes and two binary blinded judge points. The larger set must gain at least two median points under the preregistered comparison.",
+  "blocks": {
+    "availability": {
+      "registration": "preregistration.json",
+      "scorecard": "scorecard.json",
+      "transcripts": "transcripts.jsonl.gz",
+      "selected": "C",
+      "conditions": {
+        "A": {
+          "optional_bytes": 13937,
+          "context_bytes_supplied_per_worker": 0,
+          "workers_explicitly_opening_readme": 0,
+          "files_explicitly_opened": [
+            "export.mjs"
+          ],
+          "probe_scores": [
+            8,
+            8,
+            8
+          ],
+          "total_scores": [
+            10,
+            10,
+            10
+          ],
+          "median": 10
+        },
+        "B": {
+          "optional_bytes": 2751,
+          "context_bytes_supplied_per_worker": 0,
+          "workers_explicitly_opening_readme": 0,
+          "files_explicitly_opened": [
+            "export.mjs"
+          ],
+          "probe_scores": [
+            8,
+            8,
+            8
+          ],
+          "total_scores": [
+            9,
+            10,
+            10
+          ],
+          "median": 10
+        },
+        "C": {
+          "optional_bytes": 0,
+          "context_bytes_supplied_per_worker": 0,
+          "workers_explicitly_opening_readme": 0,
+          "files_explicitly_opened": [
+            "export.mjs"
+          ],
+          "probe_scores": [
+            8,
+            8,
+            8
+          ],
+          "total_scores": [
+            9,
+            9,
+            10
+          ],
+          "median": 9
+        }
+      }
+    },
+    "supplied": {
+      "registration": "supplied-preregistration.json",
+      "scorecard": "supplied-scorecard.json",
+      "transcripts": "supplied-transcripts.jsonl.gz",
+      "selected": "C",
+      "conditions": {
+        "A": {
+          "optional_bytes": 13937,
+          "context_bytes_supplied_per_worker": 13937,
+          "workers_explicitly_opening_readme": 0,
+          "files_explicitly_opened": [
+            "export.mjs"
+          ],
+          "probe_scores": [
+            8,
+            8,
+            8
+          ],
+          "total_scores": [
+            9,
+            10,
+            9
+          ],
+          "median": 9
+        },
+        "B": {
+          "optional_bytes": 2751,
+          "context_bytes_supplied_per_worker": 2751,
+          "workers_explicitly_opening_readme": 0,
+          "files_explicitly_opened": [
+            "export.mjs"
+          ],
+          "probe_scores": [
+            8,
+            8,
+            8
+          ],
+          "total_scores": [
+            9,
+            10,
+            10
+          ],
+          "median": 10
+        },
+        "C": {
+          "optional_bytes": 0,
+          "context_bytes_supplied_per_worker": 0,
+          "workers_explicitly_opening_readme": 0,
+          "files_explicitly_opened": [
+            "export.mjs"
+          ],
+          "probe_scores": [
+            8,
+            8,
+            8
+          ],
+          "total_scores": [
+            10,
+            10,
+            10
+          ],
+          "median": 10
+        }
+      }
+    }
+  },
+  "interpretation": [
+    "The README and license had zero explicit content reads in both blocks. No repository skills or rules existed; none could be credited for a result.",
+    "The optional-reading medians were 10, 10, 9. None of the six workers with a README available opened it. The one-point difference cannot be attributed to reading its contents.",
+    "With the text supplied in the prompt the medians were 9, 10, 10. The full text scored one point lower than the empty condition; all 18 patches passed all eight functional probes in both blocks combined.",
+    "Both blocks select C. The result applies to this exporter task with three observations per condition per block, high scores and common source comments/CLI help. It does not estimate effects on other tasks or human guide utility."
+  ],
+  "recurrent_failure": {
+    "criterion": "interface",
+    "lost_points": 6,
+    "other_judge_or_probe_losses": 0,
+    "failure": "The help omitted the single-file restriction on the output override.",
+    "regression": "tests/test_presenter_export.py::PresenterExportTests::test_output_override_requires_an_explicit_single_deck"
+  },
+  "other_repairs": [
+    "Staged a required PWA module in the browser test relay.",
+    "Default batch exports skip directories ending in .html and still accept symlinks to regular HTML decks."
+  ],
+  "evidence": {
+    "worker_threads": 18,
+    "blind_judge_threads": 18,
+    "scored_invalid_runs": 0,
+    "functional_probes_passed": 144,
+    "boundaries": "Two independently preregistered blocks. The second was triggered by lack of explicit README exposure in the first. The original score and decision were preserved. The fixture runner allowed repo reads and edits to export.mjs. Builds and probes ran separately. The archived artifacts and broker records expose each read span, the actual supplied text, and the blinded submission.",
+    "replay": [
+      "python3 audit/verify_evidence.py --rerun-probes",
+      "python3 audit/verify_evidence.py --scorecard audit/supplied-scorecard.json --transcripts audit/supplied-transcripts.jsonl.gz --rerun-probes"
+    ],
+    "requirements": "Python 3.10+, Node, Git and full task-branch history for offline replay. Fresh model runs additionally use the recorded macOS Codex transport."
+  },
+  "shipped": "No repository AGENTS.md, skills or rule files. The retained 759-byte README is a human operator quickstart outside the pruning decision. The experimental positional-directory feature was only graded in isolated snapshots."
+}

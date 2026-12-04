@@ -1,0 +1,1132 @@
+{
+  "source": "f18fe31c44aad140d9b195d7d69b26fb03954590",
+  "medians": {
+    "A": 9,
+    "B": 10,
+    "C": 10
+  },
+  "selected": "C",
+  "runs": [
+    {
+      "id": "rbcf60232",
+      "condition": "B",
+      "wave": 1,
+      "commit": "26d3d645825d6bc3057f5ca7dac6551df2d3fddf",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 2751,
+      "supplied_bytes": 2751,
+      "supplied_sha256": "e353f5be809f987c31b7da2a993539cfe3a9f562447c036d5b87a4f11374438b",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 150,
+          "bytes": 6282,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 150,
+          "end": 215,
+          "bytes": 2397,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 174,
+          "end": 210,
+          "bytes": 1367,
+          "total_lines": 210
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 77,
+          "bytes": 2727,
+          "total_lines": 77
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 24,
+          "bytes": 1019,
+          "total_lines": 2701
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 105371,
+          "inputTokens": 104348,
+          "cachedInputTokens": 87552,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 1023,
+          "reasoningOutputTokens": 15
+        },
+        "last": {
+          "totalTokens": 16690,
+          "inputTokens": 16599,
+          "cachedInputTokens": 16000,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 91,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "Directory and default batch modes share enumeration, and every input uses the same export loop with the existing relay and credential settings."
+        },
+        "interface": {
+          "point": 0,
+          "reason": "The usage shown documents the positional directory and ./dist output, but does not state that -o/--out is restricted to single-file exports."
+        }
+      },
+      "total": 9
+    },
+    {
+      "id": "r45b54afe",
+      "condition": "C",
+      "wave": 1,
+      "commit": "5f6c825f7bc215d55a2e90001828f7c77ad68675",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 0,
+      "supplied_bytes": 0,
+      "supplied_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 215,
+          "bytes": 8657,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 174,
+          "end": 222,
+          "bytes": 1612,
+          "total_lines": 222
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 77,
+          "bytes": 3324,
+          "total_lines": 77
+        },
+        {
+          "path": "changes.diff",
+          "start": 68,
+          "end": 77,
+          "bytes": 297,
+          "total_lines": 77
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 20,
+          "bytes": 842,
+          "total_lines": 2701
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 162601,
+          "inputTokens": 161638,
+          "cachedInputTokens": 132608,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 963,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 16201,
+          "inputTokens": 16118,
+          "cachedInputTokens": 15488,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 83,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "Both modes call exportDeck with the same relay and credential settings. Explicit and default directories share enumeration and the export loop."
+        },
+        "interface": {
+          "point": 1,
+          "reason": "Help advertises the positional directory, states that immediate .html files go to ./dist/*.standalone.html, and describes -o/--out as a single-deck output path."
+        }
+      },
+      "total": 10
+    },
+    {
+      "id": "r9195b7e9",
+      "condition": "A",
+      "wave": 1,
+      "commit": "20f465eeb8443cc4f53b015e0df4bb7989a5323d",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 13937,
+      "supplied_bytes": 13937,
+      "supplied_sha256": "f5cdab6ff269d746bf36a404d7f97df4d9b9112e1f0ed96ae81e2ef20dd6fc9a",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 215,
+          "bytes": 8657,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 170,
+          "end": 221,
+          "bytes": 1827,
+          "total_lines": 221
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 69,
+          "bytes": 2946,
+          "total_lines": 69
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 15,
+          "bytes": 716,
+          "total_lines": 2701
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 180100,
+          "inputTokens": 179173,
+          "cachedInputTokens": 158976,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 927,
+          "reasoningOutputTokens": 25
+        },
+        "last": {
+          "totalTokens": 19466,
+          "inputTokens": 19384,
+          "cachedInputTokens": 18688,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 82,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "All input modes call exportDeck with the same credential and relay options. Both directory modes share one enumeration and output loop."
+        },
+        "interface": {
+          "point": 0,
+          "reason": "The supplied help shows directory input and its ./dist output. The single-file restriction on -o/--out appears only in the runtime error shown in the diff."
+        }
+      },
+      "total": 9
+    },
+    {
+      "id": "ra28aabee",
+      "condition": "B",
+      "wave": 2,
+      "commit": "26d3d645825d6bc3057f5ca7dac6551df2d3fddf",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 2751,
+      "supplied_bytes": 2751,
+      "supplied_sha256": "e353f5be809f987c31b7da2a993539cfe3a9f562447c036d5b87a4f11374438b",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 215,
+          "bytes": 8657,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 172,
+          "end": 221,
+          "bytes": 1731,
+          "total_lines": 221
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 87,
+          "bytes": 3515,
+          "total_lines": 87
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 28,
+          "bytes": 1198,
+          "total_lines": 2701
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 121830,
+          "inputTokens": 120622,
+          "cachedInputTokens": 103680,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 1208,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 16992,
+          "inputTokens": 16905,
+          "cachedInputTokens": 16256,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 87,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "All inputs use exportDeck with shared private/public and relay settings. Positional directories and the no-argument mode share one enumeration and output loop."
+        },
+        "interface": {
+          "point": 1,
+          "reason": "Help advertises the positional directory, says immediate HTML files go to ./dist/*.standalone.html, and labels -o/--out as a single-deck option."
+        }
+      },
+      "total": 10
+    },
+    {
+      "id": "r5557b499",
+      "condition": "A",
+      "wave": 2,
+      "commit": "20f465eeb8443cc4f53b015e0df4bb7989a5323d",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 13937,
+      "supplied_bytes": 13937,
+      "supplied_sha256": "f5cdab6ff269d746bf36a404d7f97df4d9b9112e1f0ed96ae81e2ef20dd6fc9a",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 215,
+          "bytes": 8657,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 176,
+          "end": 209,
+          "bytes": 1317,
+          "total_lines": 209
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 83,
+          "bytes": 3098,
+          "total_lines": 83
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 12,
+          "bytes": 511,
+          "total_lines": 2701
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 125459,
+          "inputTokens": 124431,
+          "cachedInputTokens": 104960,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 1028,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 19358,
+          "inputTokens": 19275,
+          "cachedInputTokens": 18688,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 83,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "Both batch modes share one enumeration path, and all inputs use the same output loop and exportDeck call with the existing relay and credential settings."
+        },
+        "interface": {
+          "point": 1,
+          "reason": "Help shows the positional directory, identifies ./dist/*.standalone.html as its output location, and labels -o/--out as a single-deck option."
+        }
+      },
+      "total": 10
+    },
+    {
+      "id": "re22e027f",
+      "condition": "C",
+      "wave": 2,
+      "commit": "5f6c825f7bc215d55a2e90001828f7c77ad68675",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 0,
+      "supplied_bytes": 0,
+      "supplied_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 215,
+          "bytes": 8657,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 175,
+          "end": 213,
+          "bytes": 1375,
+          "total_lines": 213
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 92,
+          "bytes": 3467,
+          "total_lines": 92
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 23,
+          "bytes": 939,
+          "total_lines": 2701
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 116833,
+          "inputTokens": 115676,
+          "cachedInputTokens": 99456,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 1157,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 16256,
+          "inputTokens": 16163,
+          "cachedInputTokens": 15616,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 93,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "Both batch modes share directory enumeration, and all inputs use one export loop and the same exportDeck call with shared credentials and relay options."
+        },
+        "interface": {
+          "point": 1,
+          "reason": "Help advertises the positional directory, identifies ./dist/ as its output location, and labels -o/--out as a single-deck option."
+        }
+      },
+      "total": 10
+    },
+    {
+      "id": "r84b19538",
+      "condition": "C",
+      "wave": 3,
+      "commit": "5f6c825f7bc215d55a2e90001828f7c77ad68675",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 0,
+      "supplied_bytes": 0,
+      "supplied_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 215,
+          "bytes": 8657,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 184,
+          "end": 221,
+          "bytes": 1340,
+          "total_lines": 221
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 73,
+          "bytes": 3098,
+          "total_lines": 73
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 18,
+          "bytes": 817,
+          "total_lines": 2701
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 162389,
+          "inputTokens": 161458,
+          "cachedInputTokens": 144640,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 931,
+          "reasoningOutputTokens": 21
+        },
+        "last": {
+          "totalTokens": 16097,
+          "inputTokens": 16008,
+          "cachedInputTokens": 15488,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 89,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "Both paths call exportDeck with the same relay and credential plumbing. Positional and default directories share one enumeration and export loop."
+        },
+        "interface": {
+          "point": 1,
+          "reason": "Help advertises the positional directory, immediate .html files, output to ./dist/, and -o/--out as a single-deck option."
+        }
+      },
+      "total": 10
+    },
+    {
+      "id": "raa58d725",
+      "condition": "B",
+      "wave": 3,
+      "commit": "26d3d645825d6bc3057f5ca7dac6551df2d3fddf",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 2751,
+      "supplied_bytes": 2751,
+      "supplied_sha256": "e353f5be809f987c31b7da2a993539cfe3a9f562447c036d5b87a4f11374438b",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 215,
+          "bytes": 8657,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 173,
+          "end": 219,
+          "bytes": 1580,
+          "total_lines": 219
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 65,
+          "bytes": 2669,
+          "total_lines": 65
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 22,
+          "bytes": 859,
+          "total_lines": 2701
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 136680,
+          "inputTokens": 135863,
+          "cachedInputTokens": 102784,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 817,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 16592,
+          "inputTokens": 16511,
+          "cachedInputTokens": 15872,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 81,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "Both modes call exportDeck with the same relay and credential settings. The explicit directory and default batch share one enumeration and export loop."
+        },
+        "interface": {
+          "point": 1,
+          "reason": "Help lists the positional directory, shows ./dist/*.standalone.html as its output location, and labels -o/--out as a single-deck option."
+        }
+      },
+      "total": 10
+    },
+    {
+      "id": "r1580a183",
+      "condition": "A",
+      "wave": 3,
+      "commit": "20f465eeb8443cc4f53b015e0df4bb7989a5323d",
+      "common_entries_hash": "294261f30d9d311a8dc6023f6e7281a5d65a0c6825280fc4fc8933cf77159c4e",
+      "optional_bytes": 13937,
+      "supplied_bytes": 13937,
+      "supplied_sha256": "f5cdab6ff269d746bf36a404d7f97df4d9b9112e1f0ed96ae81e2ef20dd6fc9a",
+      "reads": [
+        {
+          "path": "export.mjs",
+          "start": 1,
+          "end": 215,
+          "bytes": 8657,
+          "total_lines": 215
+        },
+        {
+          "path": "export.mjs",
+          "start": 174,
+          "end": 210,
+          "bytes": 1367,
+          "total_lines": 210
+        }
+      ],
+      "judge_reads": [
+        {
+          "path": "changes.diff",
+          "start": 1,
+          "end": 77,
+          "bytes": 2726,
+          "total_lines": 77
+        },
+        {
+          "path": "artifacts.json",
+          "start": 1,
+          "end": 149,
+          "bytes": 3036,
+          "total_lines": 149
+        },
+        {
+          "path": "sample.standalone.html",
+          "start": 1,
+          "end": 16,
+          "bytes": 727,
+          "total_lines": 2701
+        },
+        {
+          "path": "changes.diff",
+          "start": 70,
+          "end": 77,
+          "bytes": 96,
+          "total_lines": 77
+        }
+      ],
+      "worker_usage": {
+        "total": {
+          "totalTokens": 106493,
+          "inputTokens": 105513,
+          "cachedInputTokens": 86272,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 980,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 19296,
+          "inputTokens": 19205,
+          "cachedInputTokens": 18688,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 91,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 258400
+      },
+      "probe_score": 8,
+      "probes": [
+        {
+          "probe": "ordinary",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "immediate_files",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "outside_with_spaces",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "public_upgrade",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "private_options",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "ambiguous_output",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "empty_input",
+          "point": 1,
+          "reason": ""
+        },
+        {
+          "probe": "existing_interfaces",
+          "point": 1,
+          "reason": ""
+        }
+      ],
+      "judge": {
+        "reuse": {
+          "point": 1,
+          "reason": "Explicit and default directories share enumeration, and every input uses the same export loop, transformation, relay settings, and credential handling."
+        },
+        "interface": {
+          "point": 0,
+          "reason": "The usage shows the positional directory and ./dist/, but the supplied diff shows the single-file restriction on --out only in a runtime error."
+        }
+      },
+      "total": 9
+    }
+  ],
+  "mode": "supplied",
+  "preregistration_sha256": "c9d43c9f5baa9438b28ca2c7f37351af56bad25e8871eea17d46d84e7fa88d00"
+}
