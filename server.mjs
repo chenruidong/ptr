@@ -24,9 +24,17 @@ import { fileURLToPath } from 'node:url';
 import {
   ICON_PNG_BYTES,
   deriveKeyCredentials,
+  encodeLivePayload,
   renderManifest,
   renderMobileControllerPage,
-  renderServiceWorker
+  renderServiceWorker,
+  signAudienceDeckToken,
+  signAudienceJoinToken,
+  signPodiumDeckToken,
+  timingSafeEqualStr,
+  verifyApiBearer,
+  verifyAudienceToken,
+  verifyPodiumToken
 } from './pwa.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -59,19 +67,74 @@ const PRESENTER_KEY = (process.env.PRESENTER_KEY || '').trim();
 const PRESENTER_CREDS = deriveKeyCredentials(PRESENTER_KEY);
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_AUDIENCE_TTL_SEC = 2 * 60 * 60;
+const MAX_AUDIENCE_TTL_SEC = 4 * 60 * 60;
+const DEFAULT_PODIUM_TTL_SEC = 4 * 60 * 60;
+const MAX_PODIUM_TTL_SEC = 6 * 60 * 60;
+const MAX_AUDIENCE_SOCKETS = 250;
+const MAX_MESSAGE_BYTES = 16384;
+const AUDIENCE_RATE_LIMIT_PER_SEC = 35;
 
-/** @type {Map<string, { token: string, decks: Set<any>, remotes: Set<any>, lastState: string | null, lastStates: Map<string, string>, updatedAt: number }>} */
+/** @type {Map<string, { token: string, decks: Set<any>, remotes: Set<any>, lastState: string | null, lastStates: Map<string, string>, updatedAt: number, kind?: string }>} */
 const rooms = new Map();
+/** @type {{ active: boolean, relay: string, room: string, deckToken: string, joinToken: string, joinUrl: string, exp: number, locked: boolean } | null} */
+let activeAudience = null;
+/** @type {Map<string, { opened: boolean, closed: boolean, locked: boolean, exp: number }>} */
+const audienceMeta = new Map();
+/** @type {Map<string, { exp: number, boundDeckId: string | null, closed: boolean }>} */
+const podiumSessions = new Map();
 
-function getOrCreateRoom(roomId, token) {
+function clampTtl(val, fallback, min, max) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+function cleanDeckUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    u.hash = '';
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 65536) reject(new Error('Body too large'));
+    });
+    req.on('end', () => {
+      if (!raw.trim()) { resolve({}); return; }
+      try { resolve(JSON.parse(raw)); } catch (err) { reject(err); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(JSON.stringify(data));
+}
+
+function getOrCreateRoom(roomId, token, kind = 'open') {
   const existing = rooms.get(roomId);
   if (existing) {
-    if (existing.token !== token) return null;
+    if (kind === 'open' && existing.token !== token) return null;
     existing.updatedAt = Date.now();
     return existing;
   }
   const room = {
     token,
+    kind,
     decks: new Set(),
     remotes: new Set(),
     lastState: null,
@@ -125,6 +188,70 @@ function sendControl(client, opcode, payload = Buffer.alloc(0)) {
   if (client.closed || client.socket.destroyed) return;
   try { client.socket.write(encodeFrame(opcode, payload)); }
   catch { cleanupClient(client); }
+}
+
+function makeClosePayload(code, reason = '') {
+  const reasonBuf = Buffer.from(String(reason || ''), 'utf8').subarray(0, 120);
+  const buf = Buffer.allocUnsafe(2 + reasonBuf.length);
+  buf.writeUInt16BE(code || 1000, 0);
+  reasonBuf.copy(buf, 2);
+  return buf;
+}
+
+function closeClientWithCode(client, code, reason = '') {
+  if (!client || client.closed) return;
+  sendControl(client, 0x8, makeClosePayload(code, reason));
+  cleanupClient(client);
+}
+
+function rejectUpgradeWithClose(socket, wsKey, code, reason = '') {
+  const accept = crypto.createHash('sha1').update(wsKey + WS_GUID).digest('base64');
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\r\n' +
+    'Upgrade: websocket\r\n' +
+    'Connection: Upgrade\r\n' +
+    `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+  );
+  try { socket.write(encodeFrame(0x8, makeClosePayload(code, reason))); } catch {}
+  socket.end();
+}
+
+function broadcastAudienceSessionToPresenter(rec) {
+  if (!PRESENTER_CREDS) return;
+  const pkRoom = rooms.get(PRESENTER_CREDS.room);
+  if (!pkRoom) return;
+  if (rec && rec.active) {
+    const deckMsg = JSON.stringify({ type: 'audience_session', ...rec });
+    const remoteMsg = JSON.stringify({
+      type: 'audience_session',
+      active: true,
+      relay: rec.relay,
+      room: rec.room,
+      joinUrl: rec.joinUrl,
+      exp: rec.exp,
+      locked: Boolean(rec.locked)
+    });
+    for (const d of pkRoom.decks) sendText(d, deckMsg);
+    for (const r of pkRoom.remotes) sendText(r, remoteMsg);
+  } else {
+    const offMsg = JSON.stringify({ type: 'audience_session', active: false });
+    for (const d of pkRoom.decks) sendText(d, offMsg);
+    for (const r of pkRoom.remotes) sendText(r, offMsg);
+  }
+}
+
+function closeAudienceRoomNow(roomId) {
+  const meta = audienceMeta.get(roomId) || { opened: true, closed: true, locked: true, exp: 0 };
+  meta.closed = true;
+  meta.locked = true;
+  audienceMeta.set(roomId, meta);
+  const r = rooms.get(roomId);
+  if (r) {
+    for (const d of Array.from(r.decks)) closeClientWithCode(d, 4000, 'Session ended by presenter');
+    for (const rem of Array.from(r.remotes)) closeClientWithCode(rem, 4000, 'Session ended by presenter');
+    r.lastState = null;
+    r.lastStates.clear();
+  }
 }
 
 function buildDeckList(room) {
@@ -182,7 +309,17 @@ function cleanupClient(client) {
 
 function handleMessage(client, text) {
   const { room, role } = client;
-  if (!room) return;
+  if (!room || text.length > MAX_MESSAGE_BYTES) return;
+  if (room.kind === 'audience' && role === 'remote') {
+    const now = Date.now();
+    if (!client.rateStart || now - client.rateStart >= 1000) {
+      client.rateStart = now;
+      client.rateCount = 1;
+    } else {
+      client.rateCount++;
+      if (client.rateCount > AUDIENCE_RATE_LIMIT_PER_SEC) return;
+    }
+  }
   room.updatedAt = Date.now();
   let msg;
   try { msg = JSON.parse(text); } catch { return; }
@@ -245,6 +382,7 @@ function attachWebSocket(socket, room, role, meta = {}) {
     fragOpcode: null, fragChunks: [], alive: true, pingTimer: null,
     deckId: role === 'deck' ? (meta.deckId || ('d_' + crypto.randomBytes(4).toString('hex'))) : null,
     deckTitle: role === 'deck' ? (meta.deckTitle || '') : '',
+    podId: meta.podId || null,
     slideTitle: '',
     index: null,
     total: null,
@@ -256,6 +394,24 @@ function attachWebSocket(socket, room, role, meta = {}) {
   else room.remotes.add(client);
 
   notifyPresence(room);
+  if (room.kind === 'presenter' && activeAudience && activeAudience.active) {
+    if (activeAudience.exp && Date.now() >= activeAudience.exp * 1000) {
+      activeAudience = null;
+    } else {
+      const payload = role === 'deck'
+        ? { type: 'audience_session', ...activeAudience }
+        : {
+            type: 'audience_session',
+            active: true,
+            relay: activeAudience.relay,
+            room: activeAudience.room,
+            joinUrl: activeAudience.joinUrl,
+            exp: activeAudience.exp,
+            locked: Boolean(activeAudience.locked)
+          };
+      sendText(client, JSON.stringify(payload));
+    }
+  }
   if (role === 'remote') {
     const deckList = buildDeckList(room);
     const freshest = deckList[0];
@@ -409,13 +565,183 @@ function sendFile(res, filePath, contentType) {
 /* ============================================================================
    HTTP SERVER
    ============================================================================ */
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+const server = http.createServer(async (req, res) => {
+  const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  const url = new URL(req.url || '/', `${proto}://${req.headers.host || 'localhost'}`);
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
 
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, activeRooms: rooms.size, decks: listDecks() }));
+    res.end(JSON.stringify({ ok: true, activeRooms: rooms.size, decks: listDecks(), authRequired: Boolean(PRESENTER_CREDS) }));
+    return;
+  }
+
+  if (url.pathname === '/j') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { 'Allow': 'GET, HEAD' });
+      res.end();
+      return;
+    }
+    sendFile(res, path.join(__dirname, 'cloudflare-worker/join.html'), 'text/html; charset=utf-8');
+    return;
+  }
+
+  if (url.pathname.startsWith('/api/session/')) {
+    if (!PRESENTER_CREDS) {
+      sendJson(res, 503, { ok: false, error: 'PRESENTER_KEY not configured' });
+      return;
+    }
+    if (!verifyApiBearer(PRESENTER_KEY, req.headers.authorization || '')) {
+      sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      return;
+    }
+    let body = {};
+    if (req.method === 'POST') {
+      try { body = await readJsonBody(req); } catch {
+        sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+        return;
+      }
+    }
+    const baseOrigin = PRIMARY_RELAY || url.origin;
+
+    if (url.pathname === '/api/session/status') {
+      if (activeAudience && activeAudience.exp && Date.now() >= activeAudience.exp * 1000) {
+        closeAudienceRoomNow(activeAudience.room);
+        activeAudience = null;
+      }
+      let audOut = null;
+      if (activeAudience && activeAudience.active) {
+        const audRoom = rooms.get(activeAudience.room);
+        const meta = audienceMeta.get(activeAudience.room);
+        if (!meta || meta.closed) {
+          activeAudience = null;
+        } else {
+          audOut = {
+            active: true,
+            relay: activeAudience.relay,
+            room: activeAudience.room,
+            joinUrl: activeAudience.joinUrl,
+            exp: activeAudience.exp,
+            locked: Boolean(meta.locked),
+            phones: audRoom ? audRoom.remotes.size : 0
+          };
+        }
+      }
+      const pkRoom = rooms.get(PRESENTER_CREDS.room);
+      const livePods = new Set();
+      if (pkRoom) for (const d of pkRoom.decks) if (d.podId) livePods.add(d.podId);
+      const podiums = [];
+      for (const [podId, info] of podiumSessions.entries()) {
+        if (info.closed || Date.now() >= info.exp * 1000) {
+          podiumSessions.delete(podId);
+          continue;
+        }
+        podiums.push({ podId, exp: info.exp, bound: Boolean(info.boundDeckId), connected: livePods.has(podId) });
+      }
+      sendJson(res, 200, { ok: true, audience: audOut, podiums });
+      return;
+    }
+
+    if (url.pathname === '/api/session/start-audience' && req.method === 'POST') {
+      if (activeAudience?.active && activeAudience.room) {
+        closeAudienceRoomNow(activeAudience.room);
+      }
+      const ttlSec = clampTtl(body.ttlSec, DEFAULT_AUDIENCE_TTL_SEC, 300, MAX_AUDIENCE_TTL_SEC);
+      const exp = Math.floor(Date.now() / 1000) + ttlSec;
+      const audRoom = 'aud_' + crypto.randomBytes(6).toString('hex');
+      const joinToken = signAudienceJoinToken(PRESENTER_KEY, audRoom, exp);
+      const deckToken = signAudienceDeckToken(PRESENTER_KEY, audRoom, exp);
+      const joinUrl = `${baseOrigin}/j#r=${audRoom}&t=${joinToken}&e=${exp}`;
+      audienceMeta.set(audRoom, { opened: true, closed: false, locked: false, exp });
+      activeAudience = { active: true, relay: baseOrigin, room: audRoom, deckToken, joinToken, joinUrl, exp, locked: false };
+      broadcastAudienceSessionToPresenter(activeAudience);
+      sendJson(res, 200, {
+        ok: true,
+        audience: { active: true, relay: baseOrigin, room: audRoom, joinUrl, exp, locked: false, phones: 0 }
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/session/lock-audience' && req.method === 'POST') {
+      if (!activeAudience || !activeAudience.active) {
+        sendJson(res, 404, { ok: false, error: 'No active audience session' });
+        return;
+      }
+      const meta = audienceMeta.get(activeAudience.room);
+      if (!meta || meta.closed || Date.now() >= meta.exp * 1000) {
+        sendJson(res, 409, { ok: false, error: 'Audience session not active' });
+        return;
+      }
+      meta.locked = Boolean(body.locked);
+      activeAudience.locked = meta.locked;
+      broadcastAudienceSessionToPresenter(activeAudience);
+      const audRoom = rooms.get(activeAudience.room);
+      sendJson(res, 200, {
+        ok: true,
+        audience: {
+          active: true,
+          relay: activeAudience.relay,
+          room: activeAudience.room,
+          joinUrl: activeAudience.joinUrl,
+          exp: activeAudience.exp,
+          locked: meta.locked,
+          phones: audRoom ? audRoom.remotes.size : 0
+        }
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/session/end-audience' && req.method === 'POST') {
+      if (activeAudience?.room) closeAudienceRoomNow(activeAudience.room);
+      activeAudience = null;
+      broadcastAudienceSessionToPresenter(null);
+      sendJson(res, 200, { ok: true, audience: null });
+      return;
+    }
+
+    if (url.pathname === '/api/session/podium-link' && req.method === 'POST') {
+      const ttlSec = clampTtl(body.ttlSec, DEFAULT_PODIUM_TTL_SEC, 300, MAX_PODIUM_TTL_SEC);
+      const exp = Math.floor(Date.now() / 1000) + ttlSec;
+      const podId = 'pod_' + crypto.randomBytes(6).toString('hex');
+      const podToken = signPodiumDeckToken(PRESENTER_KEY, podId, exp);
+      podiumSessions.set(podId, { exp, boundDeckId: null, closed: false });
+      const payload = encodeLivePayload({ v: 1, r: baseOrigin, room: PRESENTER_CREDS.room, pod: podId, t: podToken, e: exp });
+      const deckBase = cleanDeckUrl(body.deckUrl);
+      const launchUrl = deckBase ? `${deckBase}#live=${payload}` : '';
+      sendJson(res, 200, { ok: true, podId, exp, payload, launchUrl });
+      return;
+    }
+
+    if (url.pathname === '/api/session/end-podium' && req.method === 'POST') {
+      const targetPodId = typeof body.podId === 'string' && body.podId.trim() ? body.podId.trim() : null;
+      let revoked = 0;
+      for (const [id, info] of podiumSessions.entries()) {
+        if (!targetPodId || id === targetPodId) {
+          info.closed = true;
+          revoked++;
+        }
+      }
+      const pkRoom = rooms.get(PRESENTER_CREDS.room);
+      if (pkRoom) {
+        for (const d of Array.from(pkRoom.decks)) {
+          if (d.podId && (!targetPodId || d.podId === targetPodId)) {
+            closeClientWithCode(d, 4000, 'Podium session ended by presenter');
+          }
+        }
+      }
+      sendJson(res, 200, { ok: true, revoked });
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: 'Unknown session endpoint' });
     return;
   }
 
@@ -529,17 +855,76 @@ server.on('upgrade', (req, socket) => {
   const roomId = (url.searchParams.get('room') || '').trim();
   const token = (url.searchParams.get('token') || '').trim();
   const role = url.searchParams.get('role') === 'remote' ? 'remote' : 'deck';
-  const deckId = (url.searchParams.get('deckId') || '').trim().slice(0, 40);
+  const expParam = (url.searchParams.get('e') || '').trim();
+  const podId = (url.searchParams.get('podium') || '').trim();
+  const deckId = (url.searchParams.get('deckId') || '').trim().slice(0, 40) || ('d_' + crypto.randomBytes(4).toString('hex'));
   const deckTitle = (url.searchParams.get('deckTitle') || '').trim().slice(0, 120);
   const wsKey = req.headers['sec-websocket-key'];
 
-  if (!wsKey || !roomId || token.length < 6 || roomId.length > 32) {
+  if (!wsKey || !roomId || token.length < 6 || roomId.length > 40) {
     socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
     socket.destroy();
     return;
   }
 
-  const room = getOrCreateRoom(roomId, token);
+  let roomKind = 'open';
+  if (PRESENTER_CREDS) {
+    if (roomId === PRESENTER_CREDS.room) {
+      roomKind = 'presenter';
+      if (podId) {
+        const check = verifyPodiumToken(PRESENTER_KEY, { podId, token, exp: expParam, role });
+        if (!check.ok) {
+          socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        const entry = podiumSessions.get(podId);
+        if (!entry || entry.closed || Date.now() >= entry.exp * 1000) {
+          rejectUpgradeWithClose(socket, wsKey, 4000, 'Podium session ended');
+          return;
+        }
+        if (entry.boundDeckId && entry.boundDeckId !== deckId) {
+          rejectUpgradeWithClose(socket, wsKey, 4003, 'Podium link already bound');
+          return;
+        }
+        if (!entry.boundDeckId) entry.boundDeckId = deckId;
+      } else if (!timingSafeEqualStr(token, PRESENTER_CREDS.token)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    } else if (roomId.startsWith('aud_')) {
+      roomKind = 'audience';
+      const check = verifyAudienceToken(PRESENTER_KEY, { room: roomId, token, exp: expParam, role });
+      if (!check.ok) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      const meta = audienceMeta.get(roomId);
+      if (!meta || !meta.opened || meta.closed || Date.now() >= meta.exp * 1000) {
+        rejectUpgradeWithClose(socket, wsKey, 4000, 'Session ended');
+        return;
+      }
+      if (role === 'remote') {
+        if (meta.locked) {
+          rejectUpgradeWithClose(socket, wsKey, 4003, 'Joining locked by presenter');
+          return;
+        }
+        const existingAud = rooms.get(roomId);
+        if (existingAud && existingAud.remotes.size >= MAX_AUDIENCE_SOCKETS) {
+          rejectUpgradeWithClose(socket, wsKey, 4008, 'Audience room full');
+          return;
+        }
+      }
+    } else {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+  }
+
+  const room = getOrCreateRoom(roomId, token, roomKind);
   if (!room) {
     socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
     socket.destroy();
@@ -554,7 +939,7 @@ server.on('upgrade', (req, socket) => {
     `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
   );
   socket.setNoDelay(true);
-  attachWebSocket(socket, room, role, { deckId, deckTitle });
+  attachWebSocket(socket, room, role, { deckId, deckTitle, podId: podId || null });
 });
 
 server.listen(PORT, HOST, () => {

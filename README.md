@@ -100,13 +100,38 @@ Want phone control to keep working even if your home/lab machine is asleep *and*
 ```bash
 cd cloudflare-worker
 npx wrangler login
+npx wrangler secret put PRESENTER_KEY   # paste your PRESENTER_KEY from .env (required — Worker fails closed without it)
 npx wrangler deploy
 ```
 
 Cloudflare prints a permanent HTTPS/WSS URL such as `https://slides-remote.<your-subdomain>.workers.dev`.
 
+* **Server-side protection:** Setting `PRESENTER_KEY` as a Worker secret puts the Worker in strict default-deny mode. Unauthorized or expired `/ws` and `/api/session/*` requests are rejected at the stateless Worker edge (`401`/`403`) before touching any Durable Object.
 * **Automatic failover:** Press **`R`** in any deck, paste your `workers.dev` URL into **Backup Relay**, and click **Connect** (or pass `backupRelay: 'https://...'` in `SlideRemote.init`). If your Tailscale Funnel machine is unreachable, `remote.js` automatically fails over to the Cloudflare Worker and updates the QR code.
 * **Works with standalone HTML files too:** Open a local `.html` presentation (e.g., downloaded from Google Drive), press **`R`**, paste your `workers.dev` URL, and scan the QR code — the Worker serves the phone touch controller directly.
+
+### Secure Public GitHub Pages Hosting + Phone-Gated Audience QR
+
+To publish a presentation publicly on GitHub Pages so anyone can read it and use local interactive demos **without ever exposing or contacting your Cloudflare Worker**:
+
+1. **Export a zero-relay public HTML file:**
+   ```bash
+   node export.mjs decks/my-talk.html --public -o index.html
+   ```
+   `--public` strips all relay URLs and presenter credentials, sets `publicMode: true` (zero network/WebSocket calls for public readers), upgrades embedded `LiveAudience` decks to phone-gated mode, and fails if any private relay URL or key leaks into the output.
+
+2. **Connect the projector on talk day (two options, both supported):**
+   - **Your own laptop (private bookmark):** Generate once from your Mac (or tap **Audience → Laptop Bookmark** in your phone app):
+     ```bash
+     node export.mjs --presenter-bookmark https://<you>.github.io/<repo>/
+     ```
+     The `#live=...` fragment carries only derived room credentials (never `PRESENTER_KEY`), is never sent to GitHub servers, and is immediately stripped from the address bar on load.
+   - **Unfamiliar podium PC (1-time revocable link):** In your phone remote app, tap **Audience → 1-Time Podium Link**. Open or paste the link (`#live=...`) on the podium browser (or press `R` and paste it). It binds to that single tab, never exposes your `PRESENTER_KEY`, and can be revoked immediately via **Audience → End Podium Session**.
+
+3. **Control the audience QR from your phone remote (`Audience` menu):**
+   - **Start Audience QR:** Opens an ephemeral, HMAC-signed audience room on the Worker and displays the short `/j#r=...&t=...&e=...` QR code on the projector. Until started, no audience room exists and no QR code is shown.
+   - **Lock New Joins** *(inside the `Audience` menu)*: Once people in the room have scanned, block new joins while keeping already-connected phones active across all live slides.
+   - **End Audience Session** *(inside the `Audience` menu, with 2-tap confirmation)*: Permanently closes the audience room, disconnects all audience phones cleanly (`4000`, stopping reconnect loops), and removes the QR from the screen. Sessions also auto-expire automatically.
 
 ### LiveDeck audience participation
 

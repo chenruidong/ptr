@@ -3,11 +3,16 @@
  *
  * Uses SQLite-backed Durable Objects + WebSocket Hibernation API (supported on
  * the Cloudflare Workers Free plan). Protocol-identical to ../server.mjs,
- * supporting both per-session QR pairing and persistent-key multi-deck auto-pairing.
+ * supporting:
+ * - Fail-closed server-side authentication via Wrangler secret PRESENTER_KEY
+ * - Zero-DO rejection of unauthorized/expired WebSocket and API probes at the edge
+ * - Phone-gated ephemeral audience sessions (Start / Lock Joins / End + auto-expiry)
+ * - Both private laptop bookmarks and 1-time revocable podium links
  *
  * Deploy:
  *   cd cloudflare-worker
  *   npx wrangler login
+ *   npx wrangler secret put PRESENTER_KEY
  *   npx wrangler deploy
  */
 
@@ -16,40 +21,110 @@ import boostAudienceDeck from '../audience/export/index.html';
 import remoteScript from '../remote.js';
 import {
   ICON_PNG_BYTES,
+  deriveKeyCredentials,
+  encodeLivePayload,
   renderManifest,
   renderMobileControllerPage,
-  renderServiceWorker
+  renderServiceWorker,
+  signAudienceDeckToken,
+  signAudienceJoinToken,
+  signPodiumDeckToken,
+  timingSafeEqualStr,
+  verifyApiBearer,
+  verifyAudienceToken,
+  verifyPodiumToken
 } from '../pwa.mjs';
 
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const DEFAULT_AUDIENCE_TTL_SEC = 2 * 60 * 60; // 2 hours
+const MAX_AUDIENCE_TTL_SEC = 4 * 60 * 60; // 4 hours
+const DEFAULT_PODIUM_TTL_SEC = 4 * 60 * 60; // 4 hours
+const MAX_PODIUM_TTL_SEC = 6 * 60 * 60; // 6 hours
+const MAX_AUDIENCE_SOCKETS = 250;
+const MAX_MESSAGE_BYTES = 16384;
+const AUDIENCE_RATE_LIMIT_PER_SEC = 35;
+
+function randomHex(byteLen) {
+  const bytes = new Uint8Array(byteLen);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function jsonResponse(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...extraHeaders
+    }
+  });
+}
+
+function cleanDeckUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    u.hash = '';
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
+function clampTtl(val, fallback, min, max) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+function makeInternalWsRequest(request, extraHeaders) {
+  const headers = new Headers();
+  for (const [k, v] of request.headers.entries()) {
+    if (k.toLowerCase().startsWith('x-sr-')) continue;
+    headers.set(k, v);
+  }
+  for (const [k, v] of Object.entries(extraHeaders)) {
+    if (v != null && v !== '') headers.set(k, String(v));
+  }
+  return new Request(request.url, { method: request.method, headers });
+}
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const corsHeaders = {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-      'Access-Control-Allow-Headers': '*'
+      'Access-Control-Allow-Methods': 'GET, POST, HEAD, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type'
     };
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 
-    if (url.pathname === '/decks/join.html' || url.pathname === '/decks/boost-audience.html') {
+    const presenterKey = String(env.PRESENTER_KEY || '').trim();
+    const masterCreds = deriveKeyCredentials(presenterKey);
+    const openRoomsAllowed = String(env.ALLOW_OPEN_ROOMS || '').toLowerCase() === 'true';
+
+    if (url.pathname === '/j' || url.pathname === '/decks/join.html' || url.pathname === '/decks/boost-audience.html') {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return new Response(null, { status: 405, headers: { ...corsHeaders, Allow: 'GET, HEAD, OPTIONS' } });
       }
-      const html = url.pathname === '/decks/join.html' ? audiencePage : boostAudienceDeck;
+      const html = url.pathname === '/decks/boost-audience.html' ? boostAudienceDeck : audiencePage;
       return new Response(request.method === 'HEAD' ? null : html, {
         headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
       });
     }
 
     if (url.pathname === '/health') {
-      return new Response(JSON.stringify({ ok: true, relay: 'cloudflare-worker' }), {
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders }
-      });
+      return jsonResponse({
+        ok: true,
+        relay: 'cloudflare-worker',
+        authRequired: !openRoomsAllowed,
+        configured: Boolean(masterCreds)
+      }, 200, corsHeaders);
     }
 
     if (url.pathname === '/manifest.webmanifest') {
@@ -76,18 +151,255 @@ export default {
       });
     }
 
+    /* ------------------------------------------------------------------------
+       AUTHENTICATED PRESENTER SESSION API (/api/session/*)
+       All endpoints verify Bearer <apiToken> at the stateless edge BEFORE
+       touching any Durable Object.
+       ------------------------------------------------------------------------ */
+    if (url.pathname.startsWith('/api/session/')) {
+      if (!masterCreds) {
+        return jsonResponse({ ok: false, error: 'Worker PRESENTER_KEY secret not configured' }, 503, corsHeaders);
+      }
+      if (!verifyApiBearer(presenterKey, request.headers.get('Authorization'))) {
+        return jsonResponse({ ok: false, error: 'Unauthorized' }, 401, corsHeaders);
+      }
+
+      const pkStub = env.ROOMS.get(env.ROOMS.idFromName(masterCreds.room));
+      let body = {};
+      if (request.method === 'POST') {
+        try {
+          const text = await request.text();
+          if (text.trim()) body = JSON.parse(text);
+        } catch {
+          return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, corsHeaders);
+        }
+      }
+
+      if (url.pathname === '/api/session/status') {
+        const res = await pkStub.fetch('https://internal/ctrl/status');
+        const state = await res.json();
+        let audience = state.audience || null;
+        if (audience && audience.active && audience.room) {
+          const audStub = env.ROOMS.get(env.ROOMS.idFromName(audience.room));
+          const audRes = await audStub.fetch('https://internal/ctrl/aud-info');
+          const audInfo = await audRes.json();
+          if (!audInfo.opened || audInfo.closed || (audInfo.exp && Date.now() >= audInfo.exp * 1000)) {
+            await pkStub.fetch('https://internal/ctrl/set-audience', {
+              method: 'POST',
+              body: JSON.stringify({ active: false })
+            });
+            audience = null;
+          } else {
+            audience = {
+              active: true,
+              relay: audience.relay || url.origin,
+              room: audience.room,
+              joinUrl: audience.joinUrl,
+              exp: audInfo.exp,
+              locked: Boolean(audInfo.locked),
+              phones: Number(audInfo.phones) || 0
+            };
+          }
+        }
+        return jsonResponse({ ok: true, audience, podiums: state.podiums || [] }, 200, corsHeaders);
+      }
+
+      if (url.pathname === '/api/session/start-audience' && request.method === 'POST') {
+        // Close any previously active audience room first so no orphaned rooms remain open
+        const prevRes = await pkStub.fetch('https://internal/ctrl/status');
+        const prevState = await prevRes.json();
+        if (prevState.audience?.active && prevState.audience.room) {
+          const oldAudStub = env.ROOMS.get(env.ROOMS.idFromName(prevState.audience.room));
+          await oldAudStub.fetch('https://internal/ctrl/aud-close', { method: 'POST' });
+        }
+
+        const ttlSec = clampTtl(body.ttlSec, DEFAULT_AUDIENCE_TTL_SEC, 300, MAX_AUDIENCE_TTL_SEC);
+        const exp = Math.floor(Date.now() / 1000) + ttlSec;
+        const audRoom = 'aud_' + randomHex(6);
+        const joinToken = signAudienceJoinToken(presenterKey, audRoom, exp);
+        const deckToken = signAudienceDeckToken(presenterKey, audRoom, exp);
+        const joinUrl = `${url.origin}/j#r=${audRoom}&t=${joinToken}&e=${exp}`;
+
+        const audStub = env.ROOMS.get(env.ROOMS.idFromName(audRoom));
+        await audStub.fetch('https://internal/ctrl/aud-open', {
+          method: 'POST',
+          body: JSON.stringify({ room: audRoom, exp, locked: false })
+        });
+
+        await pkStub.fetch('https://internal/ctrl/set-audience', {
+          method: 'POST',
+          body: JSON.stringify({
+            active: true,
+            relay: url.origin,
+            room: audRoom,
+            deckToken,
+            joinToken,
+            joinUrl,
+            exp,
+            locked: false
+          })
+        });
+
+        return jsonResponse({
+          ok: true,
+          audience: {
+            active: true,
+            relay: url.origin,
+            room: audRoom,
+            joinUrl,
+            exp,
+            locked: false,
+            phones: 0
+          }
+        }, 200, corsHeaders);
+      }
+
+      if (url.pathname === '/api/session/lock-audience' && request.method === 'POST') {
+        const statusRes = await pkStub.fetch('https://internal/ctrl/status');
+        const state = await statusRes.json();
+        const cur = state.audience;
+        if (!cur || !cur.active || !cur.room) {
+          return jsonResponse({ ok: false, error: 'No active audience session' }, 404, corsHeaders);
+        }
+        const locked = Boolean(body.locked);
+        const audStub = env.ROOMS.get(env.ROOMS.idFromName(cur.room));
+        const audRes = await audStub.fetch('https://internal/ctrl/aud-lock', {
+          method: 'POST',
+          body: JSON.stringify({ locked })
+        });
+        const audInfo = await audRes.json();
+        if (!audInfo.ok) {
+          return jsonResponse({ ok: false, error: audInfo.error || 'Audience session not active' }, 409, corsHeaders);
+        }
+        await pkStub.fetch('https://internal/ctrl/set-audience', {
+          method: 'POST',
+          body: JSON.stringify({ ...cur, locked })
+        });
+        return jsonResponse({
+          ok: true,
+          audience: {
+            active: true,
+            relay: cur.relay || url.origin,
+            room: cur.room,
+            joinUrl: cur.joinUrl,
+            exp: cur.exp,
+            locked,
+            phones: Number(audInfo.phones) || 0
+          }
+        }, 200, corsHeaders);
+      }
+
+      if (url.pathname === '/api/session/end-audience' && request.method === 'POST') {
+        const statusRes = await pkStub.fetch('https://internal/ctrl/status');
+        const state = await statusRes.json();
+        const cur = state.audience;
+        if (cur && cur.room) {
+          const audStub = env.ROOMS.get(env.ROOMS.idFromName(cur.room));
+          await audStub.fetch('https://internal/ctrl/aud-close', { method: 'POST' });
+        }
+        await pkStub.fetch('https://internal/ctrl/set-audience', {
+          method: 'POST',
+          body: JSON.stringify({ active: false })
+        });
+        return jsonResponse({ ok: true, audience: null }, 200, corsHeaders);
+      }
+
+      if (url.pathname === '/api/session/podium-link' && request.method === 'POST') {
+        const ttlSec = clampTtl(body.ttlSec, DEFAULT_PODIUM_TTL_SEC, 300, MAX_PODIUM_TTL_SEC);
+        const exp = Math.floor(Date.now() / 1000) + ttlSec;
+        const podId = 'pod_' + randomHex(6);
+        const podToken = signPodiumDeckToken(presenterKey, podId, exp);
+
+        await pkStub.fetch('https://internal/ctrl/podium-create', {
+          method: 'POST',
+          body: JSON.stringify({ podId, exp })
+        });
+
+        const payloadObj = {
+          v: 1,
+          r: url.origin,
+          room: masterCreds.room,
+          pod: podId,
+          t: podToken,
+          e: exp
+        };
+        const payload = encodeLivePayload(payloadObj);
+        const deckBase = cleanDeckUrl(body.deckUrl);
+        const launchUrl = deckBase ? `${deckBase}#live=${payload}` : '';
+        return jsonResponse({ ok: true, podId, exp, payload, launchUrl }, 200, corsHeaders);
+      }
+
+      if (url.pathname === '/api/session/end-podium' && request.method === 'POST') {
+        const podId = typeof body.podId === 'string' && body.podId.trim() ? body.podId.trim() : null;
+        const res = await pkStub.fetch('https://internal/ctrl/podium-close', {
+          method: 'POST',
+          body: JSON.stringify({ podId })
+        });
+        const result = await res.json();
+        return jsonResponse({ ok: true, revoked: result.revoked || 0 }, 200, corsHeaders);
+      }
+
+      return jsonResponse({ ok: false, error: 'Unknown session endpoint' }, 404, corsHeaders);
+    }
+
+    /* ------------------------------------------------------------------------
+       WEBSOCKET UPGRADE (/ws) — STATELESS EDGE AUTH GATE
+       ------------------------------------------------------------------------ */
     if (url.pathname === '/ws') {
+      if (!masterCreds && !openRoomsAllowed) {
+        return new Response('Worker PRESENTER_KEY secret not configured', { status: 503 });
+      }
       const roomId = (url.searchParams.get('room') || '').trim();
       const token = (url.searchParams.get('token') || '').trim();
-      if (!roomId || token.length < 6 || roomId.length > 32) {
+      const role = url.searchParams.get('role') === 'remote' ? 'remote' : 'deck';
+      const expParam = (url.searchParams.get('e') || '').trim();
+      const podId = (url.searchParams.get('podium') || '').trim();
+
+      if (!roomId || token.length < 6 || roomId.length > 40) {
         return new Response('Missing or invalid room/token', { status: 400 });
       }
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return new Response('Expected WebSocket upgrade', { status: 426 });
       }
+
+      let internalHeaders = { 'X-SR-Room-Kind': 'open', 'X-SR-Auth-Mode': 'open' };
+
+      if (masterCreds) {
+        if (roomId === masterCreds.room) {
+          if (podId) {
+            const check = verifyPodiumToken(presenterKey, { podId, token, exp: expParam, role });
+            if (!check.ok) return new Response('Forbidden', { status: 403 });
+            internalHeaders = {
+              'X-SR-Room-Kind': 'presenter',
+              'X-SR-Auth-Mode': 'podium',
+              'X-SR-Podium-Id': podId,
+              'X-SR-Exp': String(check.exp)
+            };
+          } else {
+            if (!timingSafeEqualStr(token, masterCreds.token)) {
+              return new Response('Forbidden', { status: 403 });
+            }
+            internalHeaders = {
+              'X-SR-Room-Kind': 'presenter',
+              'X-SR-Auth-Mode': 'master'
+            };
+          }
+        } else if (roomId.startsWith('aud_')) {
+          const check = verifyAudienceToken(presenterKey, { room: roomId, token, exp: expParam, role });
+          if (!check.ok) return new Response('Forbidden', { status: 403 });
+          internalHeaders = {
+            'X-SR-Room-Kind': 'audience',
+            'X-SR-Auth-Mode': 'audience',
+            'X-SR-Exp': String(check.exp)
+          };
+        } else {
+          return new Response('Forbidden', { status: 403 });
+        }
+      }
+
       const id = env.ROOMS.idFromName(roomId);
       const stub = env.ROOMS.get(id);
-      return stub.fetch(request);
+      return stub.fetch(makeInternalWsRequest(request, internalHeaders));
     }
 
     // Serve persistent PWA + session mobile controller on /app, /remote, and /?r=...&t=...
@@ -106,8 +418,8 @@ export default {
     }
 
     if (url.pathname === '/') {
-      return new Response(renderStatusPage(url.origin), {
-        headers: { 'Content-Type': 'text/html; charset=utf-8' }
+      return new Response(renderStatusPage(), {
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
       });
     }
 
@@ -119,15 +431,14 @@ export default {
    DURABLE OBJECT: SlideRoom (WebSocket Hibernation API + Multi-Deck Routing)
    ============================================================================ */
 function randomDeckId() {
-  const bytes = new Uint8Array(4);
-  crypto.getRandomValues(bytes);
-  return 'd_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return 'd_' + randomHex(4);
 }
 
 export class SlideRoom {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
+    this.rateWindows = new WeakMap();
   }
 
   getSocketMeta(ws) {
@@ -141,6 +452,14 @@ export class SlideRoom {
 
   setSocketMeta(ws, meta) {
     try { ws.serializeAttachment?.(meta); } catch {}
+  }
+
+  rejectWebSocket(code, reason) {
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server, ['rejected']);
+    try { server.close(code, reason); } catch {}
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   buildDeckList(excludeWs = null) {
@@ -158,6 +477,7 @@ export class SlideRoom {
           slideTitle: meta.slideTitle || '',
           index: Number.isInteger(meta.index) ? meta.index : null,
           total: Number.isInteger(meta.total) ? meta.total : null,
+          podiumId: meta.podId || null,
           connectedAt: Number(meta.connectedAt) || 0,
           updatedAt
         });
@@ -166,18 +486,218 @@ export class SlideRoom {
     return Array.from(byId.values()).sort((a, b) => (b.updatedAt - a.updatedAt) || (b.connectedAt - a.connectedAt));
   }
 
+  async handleControl(request, url) {
+    const path = url.pathname;
+    let body = {};
+    if (request.method === 'POST') {
+      try {
+        const text = await request.text();
+        if (text.trim()) body = JSON.parse(text);
+      } catch {}
+    }
+
+    if (path === '/ctrl/status') {
+      const nowMs = Date.now();
+      let audience = (await this.ctx.storage.get('activeAudience')) || null;
+      if (audience && audience.exp && nowMs >= audience.exp * 1000) {
+        audience = null;
+        await this.ctx.storage.delete('activeAudience');
+      }
+      const rawPodiums = (await this.ctx.storage.get('podiums')) || {};
+      const livePodIds = new Set();
+      for (const s of this.ctx.getWebSockets('deck')) {
+        const pod = this.getSocketMeta(s).podId;
+        if (pod) livePodIds.add(pod);
+      }
+      const podiums = [];
+      let changed = false;
+      for (const [podId, info] of Object.entries(rawPodiums)) {
+        if (!info || info.closed || (info.exp && nowMs >= info.exp * 1000)) {
+          delete rawPodiums[podId];
+          changed = true;
+          continue;
+        }
+        podiums.push({
+          podId,
+          exp: info.exp,
+          bound: Boolean(info.boundDeckId),
+          connected: livePodIds.has(podId)
+        });
+      }
+      if (changed) await this.ctx.storage.put('podiums', rawPodiums);
+      return jsonResponse({ audience, podiums });
+    }
+
+    if (path === '/ctrl/set-audience') {
+      if (body.active) {
+        const rec = {
+          active: true,
+          relay: body.relay || '',
+          room: body.room || '',
+          deckToken: body.deckToken || '',
+          joinToken: body.joinToken || '',
+          joinUrl: body.joinUrl || '',
+          exp: Number(body.exp) || 0,
+          locked: Boolean(body.locked)
+        };
+        await this.ctx.storage.put('activeAudience', rec);
+        const deckMsg = JSON.stringify({ type: 'audience_session', ...rec });
+        const remoteMsg = JSON.stringify({
+          type: 'audience_session',
+          active: true,
+          relay: rec.relay,
+          room: rec.room,
+          joinUrl: rec.joinUrl,
+          exp: rec.exp,
+          locked: rec.locked
+        });
+        for (const d of this.ctx.getWebSockets('deck')) {
+          try { d.send(deckMsg); } catch {}
+        }
+        for (const r of this.ctx.getWebSockets('remote')) {
+          try { r.send(remoteMsg); } catch {}
+        }
+      } else {
+        await this.ctx.storage.delete('activeAudience');
+        const offMsg = JSON.stringify({ type: 'audience_session', active: false });
+        for (const sock of this.ctx.getWebSockets()) {
+          try { sock.send(offMsg); } catch {}
+        }
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    if (path === '/ctrl/aud-open') {
+      const exp = Number(body.exp) || Math.floor((Date.now() + DEFAULT_AUDIENCE_TTL_SEC * 1000) / 1000);
+      await this.ctx.storage.put('audMeta', {
+        room: body.room || '',
+        opened: true,
+        closed: false,
+        locked: Boolean(body.locked),
+        exp
+      });
+      await this.ctx.storage.setAlarm(Math.min(exp * 1000, Date.now() + ROOM_TTL_MS));
+      return jsonResponse({ ok: true });
+    }
+
+    if (path === '/ctrl/aud-info') {
+      const audMeta = (await this.ctx.storage.get('audMeta')) || {};
+      return jsonResponse({
+        opened: Boolean(audMeta.opened),
+        closed: Boolean(audMeta.closed),
+        locked: Boolean(audMeta.locked),
+        exp: Number(audMeta.exp) || 0,
+        phones: this.ctx.getWebSockets('remote').length
+      });
+    }
+
+    if (path === '/ctrl/aud-lock') {
+      const audMeta = await this.ctx.storage.get('audMeta');
+      if (!audMeta || !audMeta.opened || audMeta.closed || Date.now() >= audMeta.exp * 1000) {
+        return jsonResponse({ ok: false, error: 'Audience session not active' });
+      }
+      audMeta.locked = Boolean(body.locked);
+      await this.ctx.storage.put('audMeta', audMeta);
+      return jsonResponse({ ok: true, locked: audMeta.locked, phones: this.ctx.getWebSockets('remote').length });
+    }
+
+    if (path === '/ctrl/aud-close') {
+      const audMeta = (await this.ctx.storage.get('audMeta')) || { opened: true, exp: 0 };
+      audMeta.closed = true;
+      audMeta.locked = true;
+      await this.ctx.storage.put('audMeta', audMeta);
+      await this.ctx.storage.delete('lastState');
+      for (const sock of this.ctx.getWebSockets()) {
+        try { sock.close(4000, 'Session ended by presenter'); } catch {}
+      }
+      await this.ctx.storage.setAlarm(Date.now() + 60 * 60 * 1000);
+      return jsonResponse({ ok: true });
+    }
+
+    if (path === '/ctrl/podium-create') {
+      const podiums = (await this.ctx.storage.get('podiums')) || {};
+      const exp = Number(body.exp) || Math.floor((Date.now() + DEFAULT_PODIUM_TTL_SEC * 1000) / 1000);
+      podiums[body.podId] = { exp, boundDeckId: null, closed: false };
+      await this.ctx.storage.put('podiums', podiums);
+      await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL_MS);
+      return jsonResponse({ ok: true });
+    }
+
+    if (path === '/ctrl/podium-close') {
+      const podiums = (await this.ctx.storage.get('podiums')) || {};
+      const targetPodId = body.podId || null;
+      let revoked = 0;
+      for (const [id, info] of Object.entries(podiums)) {
+        if (!targetPodId || id === targetPodId) {
+          info.closed = true;
+          revoked++;
+        }
+      }
+      await this.ctx.storage.put('podiums', podiums);
+      for (const sock of this.ctx.getWebSockets('deck')) {
+        const meta = this.getSocketMeta(sock);
+        if (meta.podId && (!targetPodId || meta.podId === targetPodId)) {
+          try { sock.close(4000, 'Podium session ended by presenter'); } catch {}
+        }
+      }
+      this.broadcastPresence();
+      return jsonResponse({ ok: true, revoked });
+    }
+
+    return jsonResponse({ ok: false, error: 'Unknown control path' }, 404);
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/ctrl/')) {
+      return this.handleControl(request, url);
+    }
+
     const token = (url.searchParams.get('token') || '').trim();
     const role = url.searchParams.get('role') === 'remote' ? 'remote' : 'deck';
+    const roomKind = request.headers.get('X-SR-Room-Kind') || 'open';
+    const authMode = request.headers.get('X-SR-Auth-Mode') || 'open';
+    const podId = request.headers.get('X-SR-Podium-Id') || '';
+    const deckIdParam = (url.searchParams.get('deckId') || '').trim().slice(0, 40);
+    const effectiveDeckId = role === 'deck' ? (deckIdParam || randomDeckId()) : '';
 
-    const storedToken = await this.ctx.storage.get('token');
-    if (storedToken && storedToken !== token) {
-      return new Response('Invalid room token', { status: 403 });
+    // Audience room DO-level checks (already HMAC + expiry verified at edge)
+    if (roomKind === 'audience') {
+      const audMeta = await this.ctx.storage.get('audMeta');
+      if (!audMeta || !audMeta.opened || audMeta.closed || (audMeta.exp && Date.now() >= audMeta.exp * 1000)) {
+        return this.rejectWebSocket(4000, 'Session ended');
+      }
+      if (role === 'remote') {
+        if (audMeta.locked) {
+          return this.rejectWebSocket(4003, 'Joining locked by presenter');
+        }
+        if (this.ctx.getWebSockets('remote').length >= MAX_AUDIENCE_SOCKETS) {
+          return this.rejectWebSocket(4008, 'Audience room full');
+        }
+      }
+    } else if (roomKind === 'presenter' && authMode === 'podium') {
+      const podiums = (await this.ctx.storage.get('podiums')) || {};
+      const entry = podiums[podId];
+      if (!entry || entry.closed || (entry.exp && Date.now() >= entry.exp * 1000)) {
+        return this.rejectWebSocket(4000, 'Podium session ended');
+      }
+      if (entry.boundDeckId && entry.boundDeckId !== effectiveDeckId) {
+        return this.rejectWebSocket(4003, 'Podium link already bound');
+      }
+      if (!entry.boundDeckId) {
+        entry.boundDeckId = effectiveDeckId;
+        await this.ctx.storage.put('podiums', podiums);
+      }
+    } else if (roomKind === 'open') {
+      const storedToken = await this.ctx.storage.get('token');
+      if (storedToken && storedToken !== token) {
+        return new Response('Invalid room token', { status: 403 });
+      }
+      if (!storedToken) {
+        await this.ctx.storage.put('token', token);
+      }
     }
-    if (!storedToken) {
-      await this.ctx.storage.put('token', token);
-    }
+
     await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL_MS);
 
     const pair = new WebSocketPair();
@@ -187,10 +707,12 @@ export class SlideRoom {
     this.ctx.acceptWebSocket(server, [role]);
     const now = Date.now();
     if (role === 'deck') {
-      const deckId = (url.searchParams.get('deckId') || '').trim().slice(0, 40) || randomDeckId();
+      const deckId = effectiveDeckId;
       const deckTitle = (url.searchParams.get('deckTitle') || '').trim().slice(0, 120);
       this.setSocketMeta(server, {
         role: 'deck',
+        roomKind,
+        podId: podId || null,
         deckId,
         deckTitle,
         slideTitle: '',
@@ -200,10 +722,33 @@ export class SlideRoom {
         updatedAt: now
       });
     } else {
-      this.setSocketMeta(server, { role: 'remote', connectedAt: now });
+      this.setSocketMeta(server, { role: 'remote', roomKind, connectedAt: now });
     }
 
     this.broadcastPresence();
+
+    // Deliver active audience session to newly connected presenter decks/remotes
+    if (roomKind === 'presenter') {
+      const activeAudience = await this.ctx.storage.get('activeAudience');
+      if (activeAudience && activeAudience.active) {
+        if (activeAudience.exp && Date.now() >= activeAudience.exp * 1000) {
+          await this.ctx.storage.delete('activeAudience');
+        } else {
+          const payload = role === 'deck'
+            ? { type: 'audience_session', ...activeAudience }
+            : {
+                type: 'audience_session',
+                active: true,
+                relay: activeAudience.relay,
+                room: activeAudience.room,
+                joinUrl: activeAudience.joinUrl,
+                exp: activeAudience.exp,
+                locked: Boolean(activeAudience.locked)
+              };
+          try { server.send(JSON.stringify(payload)); } catch {}
+        }
+      }
+    }
 
     if (role === 'remote') {
       const deckList = this.buildDeckList();
@@ -223,16 +768,34 @@ export class SlideRoom {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  allowAudienceMessage(ws) {
+    const now = Date.now();
+    let bucket = this.rateWindows.get(ws);
+    if (!bucket || now - bucket.start >= 1000) {
+      bucket = { start: now, count: 1 };
+      this.rateWindows.set(ws, bucket);
+      return true;
+    }
+    bucket.count++;
+    return bucket.count <= AUDIENCE_RATE_LIMIT_PER_SEC;
+  }
+
   async webSocketMessage(ws, message) {
-    if (typeof message !== 'string') return;
+    if (typeof message !== 'string' || message.length > MAX_MESSAGE_BYTES) return;
+    const tags = this.ctx.getTags(ws);
+    if (tags.includes('rejected')) return;
+
+    const meta = this.getSocketMeta(ws);
+    const role = tags.includes('remote') ? 'remote' : 'deck';
+
+    if (meta.roomKind === 'audience' && role === 'remote' && !this.allowAudienceMessage(ws)) {
+      return;
+    }
+
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
 
-    const tags = this.ctx.getTags(ws);
-    const role = tags.includes('remote') ? 'remote' : 'deck';
-
     if (role === 'deck') {
-      const meta = this.getSocketMeta(ws);
       const deckId = meta.deckId || randomDeckId();
       const enrichedMsg = (msg && typeof msg === 'object' && !Array.isArray(msg))
         ? { ...msg, deckId, ...(meta.deckTitle && !msg.deckTitle ? { deckTitle: meta.deckTitle } : {}) }
@@ -319,22 +882,53 @@ export class SlideRoom {
   }
 
   async webSocketClose(ws, code, reason) {
+    const tags = this.ctx.getTags(ws);
     try { ws.close(code || 1000, reason || ''); } catch { try { ws.close(); } catch {} }
+    if (tags.includes('rejected')) return;
     await this.cleanupDeckStorage(ws);
     this.broadcastPresence(ws);
   }
 
   async webSocketError(ws) {
+    const tags = this.ctx.getTags(ws);
     try { ws.close(); } catch {}
+    if (tags.includes('rejected')) return;
     await this.cleanupDeckStorage(ws);
     this.broadcastPresence(ws);
   }
 
   async alarm() {
+    const nowMs = Date.now();
+    const audMeta = await this.ctx.storage.get('audMeta');
+    if (audMeta && (audMeta.closed || (audMeta.exp && nowMs >= audMeta.exp * 1000))) {
+      for (const sock of this.ctx.getWebSockets()) {
+        try { sock.close(4000, 'Session expired'); } catch {}
+      }
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+
+    const activeAudience = await this.ctx.storage.get('activeAudience');
+    if (activeAudience && activeAudience.exp && nowMs >= activeAudience.exp * 1000) {
+      await this.ctx.storage.delete('activeAudience');
+    }
+
+    const podiums = await this.ctx.storage.get('podiums');
+    if (podiums && typeof podiums === 'object') {
+      let changed = false;
+      for (const [id, info] of Object.entries(podiums)) {
+        if (!info || info.closed || (info.exp && nowMs >= info.exp * 1000)) {
+          delete podiums[id];
+          changed = true;
+        }
+      }
+      if (changed) await this.ctx.storage.put('podiums', podiums);
+    }
+
     if (this.ctx.getWebSockets().length === 0) {
       await this.ctx.storage.deleteAll();
     } else {
-      await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL_MS);
+      await this.ctx.storage.setAlarm(nowMs + ROOM_TTL_MS);
     }
   }
 
@@ -344,42 +938,34 @@ export class SlideRoom {
     const payload = JSON.stringify({ type: 'presence', decks: deckList.length, remotes, deckList });
     for (const sock of this.ctx.getWebSockets()) {
       if (sock === excludeWs) continue;
+      if (this.ctx.getTags(sock).includes('rejected')) continue;
       try { sock.send(payload); } catch {}
     }
   }
 }
 
 /* ============================================================================
-   STATUS PAGE (/)
+   MINIMAL STATUS PAGE (/)
    ============================================================================ */
-function renderStatusPage(origin) {
-  const safeOrigin = String(origin ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
+function renderStatusPage() {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>slides-remote Cloudflare Relay</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Relay</title>
   <style>
     body { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8f7f4; color: #14213d; margin: 0; padding: 48px 20px; }
-    .box { max-width: 620px; margin: 0 auto; background: #fff; border: 1.5px solid #d9d2c7; border-radius: 14px; padding: 28px; }
-    h1 { margin: 0 0 8px; font-size: 24px; }
-    p { color: #4a5568; line-height: 1.6; font-size: 14px; }
-    code { font-family: ui-monospace, Menlo, Consolas, monospace; background: #ece8e1; padding: 3px 6px; border-radius: 5px; color: #14213d; font-size: 13px; }
-    .ok { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #edf7f2; color: #2d7a5e; font-size: 12px; font-weight: 700; margin-bottom: 12px; }
-    .cta { display: inline-block; margin-top: 12px; padding: 11px 18px; border-radius: 10px; background: #1d5ca8; color: #fff; text-decoration: none; font-weight: 700; font-size: 14px; }
+    .box { max-width: 420px; margin: 0 auto; background: #fff; border: 1px solid #d9d2c7; border-radius: 12px; padding: 24px; }
+    .ok { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #edf7f2; color: #2d7a5e; font-size: 12px; font-weight: 700; }
+    p { color: #4a5568; font-size: 13.5px; line-height: 1.5; margin: 12px 0 0; }
   </style>
 </head>
 <body>
   <div class="box">
-    <div class="ok">● Relay Online</div>
-    <h1>slides-remote Relay</h1>
-    <p>This Cloudflare Worker relays slide navigation, touchpad laser pointer coordinates, and speaker notes between any HTML presentation and your phone — even when your home/lab Tailnet machine is offline.</p>
-    <p><strong>Saved Phone App (no QR needed):</strong> Open <a href="/app"><code>${safeOrigin}/app</code></a> on your iPhone, tap <strong>Share → Add to Home Screen</strong>, and enter your persistent private key once.</p>
-    <p><strong>Ad-hoc QR Pairing:</strong> Open any presentation HTML in a browser, press <code>R</code>, paste <code>${safeOrigin}</code> into <strong>Relay URL</strong> (or <strong>Backup Relay</strong>), and scan the QR code.</p>
-    <a class="cta" href="/app">Open Presenter Remote App →</a>
+    <div class="ok">● Online</div>
+    <p>Private presentation relay. Active sessions require presenter authorization.</p>
   </div>
 </body>
 </html>`;

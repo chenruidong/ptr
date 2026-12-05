@@ -184,10 +184,17 @@
       .sr-sim-wrap .sr-pad { aspect-ratio:16/10; min-height:165px; }
       .sr-icon-btn { cursor:pointer; display:inline-flex; align-items:center; justify-content:center; min-width:32px; height:30px; padding:0 9px; border-radius:9999px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; font-size:13px; font-weight:700; }
       .sr-view-bar { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; flex-shrink:0; }
-      .sr-view-btn { cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:6px 10px; border-radius:10px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; font:inherit; font-size:12px; font-weight:700; touch-action:manipulation; user-select:none; -webkit-user-select:none; transition:background .12s ease, border-color .12s ease, color .12s ease, transform .08s ease; }
+      .sr-view-bar.has-session { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+      .sr-view-btn { cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:36px; padding:6px 8px; border-radius:10px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; font:inherit; font-size:12px; font-weight:700; touch-action:manipulation; user-select:none; -webkit-user-select:none; transition:background .12s ease, border-color .12s ease, color .12s ease, transform .08s ease; }
       .sr-view-btn:active { transform:scale(0.97); }
       .sr-view-btn[aria-pressed="true"], .sr-view-btn[aria-expanded="true"] { background:#1d5ca8; border-color:#60a5fa; color:#fff; }
+      .sr-view-btn.aud-live { background:rgba(21,128,61,.28); border-color:#22c55e; color:#dcfce7; }
+      .sr-view-btn.aud-locked { background:rgba(180,83,9,.32); border-color:#f59e0b; color:#fef3c7; }
       .sr-view-btn:disabled { opacity:.45; cursor:default; }
+      .sr-menu-section { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:9px; }
+      .sr-status-pill { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:9999px; background:#0f172a; color:#cbd5e1; border:1px solid #334155; }
+      .sr-status-pill.live { background:rgba(21,128,61,.25); color:#86efac; border-color:rgba(34,197,94,.45); }
+      .sr-status-pill.locked { background:rgba(180,83,9,.28); color:#fcd34d; border-color:rgba(245,158,11,.45); }
       .sr-sim-wrap .sr-view-btn { min-height:30px; font-size:11px; padding:4px 8px; border-radius:8px; }
       .sr-phone-grid { flex:1; min-height:165px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-content:start; gap:8px; padding:8px; border-radius:14px; background:#020617; border:2px solid #1d5ca8; }
       .sr-phone-grid.numbered { grid-template-columns:repeat(4,minmax(0,1fr)); }
@@ -315,8 +322,57 @@
     return {
       room: 'pk_' + sha256Hex('slides-remote:room:v1:' + key).slice(0, 24),
       token: sha256Hex('slides-remote:token:v1:' + key).slice(0, 32),
+      apiToken: sha256Hex('slides-remote:api:v1:' + key).slice(0, 48),
       persistent: true
     };
+  }
+
+  function encodeLivePayload(obj) {
+    const bytes = new TextEncoder().encode(JSON.stringify(obj));
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function decodeLivePayload(str) {
+    try {
+      const raw = String(str ?? '').trim().replace(/-/g, '+').replace(/_/g, '/');
+      if (!raw || raw.length > 2048) return null;
+      const pad = raw.length % 4 ? '='.repeat(4 - (raw.length % 4)) : '';
+      const bin = atob(raw + pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const parsed = JSON.parse(new TextDecoder().decode(bytes));
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function parseLiveLink(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text) return null;
+    let encoded = '';
+    if (text.includes('live=')) {
+      const idx = text.indexOf('#');
+      const frag = idx >= 0 ? text.slice(idx + 1) : text.replace(/^[?#]/, '');
+      const sp = new URLSearchParams(frag);
+      encoded = (sp.get('live') || '').trim();
+    } else if (/^[A-Za-z0-9_-]{20,}$/.test(text)) {
+      encoded = text;
+    }
+    if (!encoded) return null;
+    const obj = decodeLivePayload(encoded);
+    if (!obj) return null;
+    const relay = normalizeRelayUrl(obj.r || obj.relay || '');
+    const backupRelay = normalizeRelayUrl(obj.b || obj.backup || '');
+    const room = String(obj.room || '').trim();
+    const token = String(obj.t || obj.token || '').trim();
+    const podId = String(obj.pod || obj.podId || '').trim();
+    const exp = Number.isSafeInteger(Number(obj.e)) && Number(obj.e) > 0 ? Number(obj.e) : null;
+    const persistent = Boolean(obj.p) && !podId;
+    if (!relay || !room || token.length < 6) return null;
+    return { relay, backupRelay, room, token, podId, exp, persistent };
   }
 
   function normalizeRelayUrl(u) {
@@ -386,6 +442,8 @@
     let url = `${proto}${host}/ws?room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}&role=${role}`;
     if (extra.deckId) url += `&deckId=${encodeURIComponent(extra.deckId)}`;
     if (extra.deckTitle) url += `&deckTitle=${encodeURIComponent(String(extra.deckTitle).slice(0, 120))}`;
+    if (extra.podId) url += `&podium=${encodeURIComponent(extra.podId)}`;
+    if (extra.exp) url += `&e=${encodeURIComponent(String(extra.exp))}`;
     return url;
   }
 
@@ -483,7 +541,7 @@
     };
   }
 
-  function createControllerUI(mountEl, { isSim, sendMsg, onCloseSim, onOpenSettings, onOpenDeckPicker }) {
+  function createControllerUI(mountEl, { isSim, sendMsg, onCloseSim, onOpenSettings, onOpenDeckPicker, onOpenSessionMenu }) {
     injectStyles();
     let pointerMode = 'dot';
     let notesOpen = false;
@@ -518,7 +576,7 @@
 
       <button type="button" data-sr="chooseSlide"></button>
 
-      <div class="sr-view-bar">
+      <div class="sr-view-bar${onOpenSessionMenu ? ' has-session' : ''}">
         <button type="button" data-sr="toggleGrid" class="sr-view-btn" aria-pressed="false" title="Toggle slide grid overview"${isSim ? '' : ' disabled'}>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.8" y="1.8" width="5" height="5" rx="1"/><rect x="9.2" y="1.8" width="5" height="5" rx="1"/><rect x="1.8" y="9.2" width="5" height="5" rx="1"/><rect x="9.2" y="9.2" width="5" height="5" rx="1"/></svg>
           <span>Grid</span>
@@ -531,6 +589,10 @@
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="2.2" y="2" width="11.6" height="12" rx="1.6"/><path d="M5 5.5h6M5 8.2h6M5 10.9h4"/></svg>
           <span>Notes</span>
         </button>
+        ${onOpenSessionMenu ? `<button type="button" data-sr="openSession" class="sr-view-btn" aria-haspopup="dialog" title="Audience QR and Podium menu">
+          <span data-sr="sessionDot" style="width:7px;height:7px;border-radius:9999px;background:#64748b;flex:none"></span>
+          <span data-sr="sessionLabel" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Audience</span>
+        </button>` : ''}
       </div>
 
       <div data-sr="notesCard" style="display:none;border-radius:12px;background:rgba(30,41,59,.9);border:1px solid #334155;padding:9px 12px;max-height:22dvh;overflow-y:auto;flex-shrink:0">
@@ -695,6 +757,7 @@
     });
 
     q('openSettings')?.addEventListener('click', () => onOpenSettings?.());
+    q('openSession')?.addEventListener('click', () => onOpenSessionMenu?.());
     deckBar?.addEventListener('click', () => onOpenDeckPicker?.());
     q('closeSim')?.addEventListener('click', () => onCloseSim?.());
     q('prev').addEventListener('click', () => { navigator.vibrate?.(12); sendMsg({ type: 'nav', action: 'prev' }); });
@@ -980,7 +1043,30 @@
       box.innerHTML = '';
     }
 
-    return { setConnectionStatus, renderState, setGestureState, setDeckBar, resetState, installTip };
+    function setSessionBadge(info) {
+      const btn = q('openSession');
+      if (!btn) return;
+      const dot = q('sessionDot');
+      const lbl = q('sessionLabel');
+      btn.classList.remove('aud-live', 'aud-locked');
+      if (!info || !info.active) {
+        if (dot) dot.style.background = '#64748b';
+        if (lbl) lbl.textContent = 'Audience';
+        return;
+      }
+      const n = Number.isInteger(info.phones) && info.phones > 0 ? info.phones : 0;
+      if (info.locked) {
+        btn.classList.add('aud-locked');
+        if (dot) dot.style.background = '#f59e0b';
+        if (lbl) lbl.textContent = n ? `Locked · ${n}` : 'Locked';
+      } else {
+        btn.classList.add('aud-live');
+        if (dot) dot.style.background = '#22c55e';
+        if (lbl) lbl.textContent = n ? `Live · ${n}` : 'Live';
+      }
+    }
+
+    return { setConnectionStatus, renderState, setGestureState, setDeckBar, setSessionBadge, resetState, installTip };
   }
 
   /* ==========================================================================
@@ -1125,11 +1211,75 @@
         }
       };
 
+      const apiCreds = (mode === 'pwa' && presenterKey) ? deriveKeyCredentials(presenterKey) : null;
+      const apiToken = apiCreds?.apiToken || '';
+      let audienceSession = null;
+      let podiumList = [];
+      let lastPodiumUrl = '';
+      let sessionDialog = null;
+
+      function getSessionRelayUrl() {
+        const active = getActiveDeck();
+        if (active && active.relayUrl) return active.relayUrl;
+        const connected = Array.from(relayConns.values()).filter(c => c.status === 'connected');
+        if (connected.length) return connected[0].url;
+        return relayList[0] || normalizeRelayUrl(location.origin);
+      }
+
+      async function callSessionApi(path, body) {
+        const base = getSessionRelayUrl();
+        if (!base || !apiToken) throw new Error('Relay or presenter key not ready');
+        const res = await fetch(base + path, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: {
+            Authorization: 'Bearer ' + apiToken,
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          cache: 'no-store'
+        });
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `Request failed (${res.status})`);
+        }
+        return data;
+      }
+
+      function updateAudienceState(next) {
+        if (next && next.active) {
+          const prevPhones = (audienceSession && audienceSession.room === next.room) ? (audienceSession.phones || 0) : 0;
+          audienceSession = {
+            active: true,
+            relay: next.relay || audienceSession?.relay || getSessionRelayUrl(),
+            room: next.room || '',
+            joinUrl: next.joinUrl || '',
+            exp: Number(next.exp) || 0,
+            locked: Boolean(next.locked),
+            phones: Number.isInteger(next.phones) ? next.phones : prevPhones
+          };
+        } else {
+          audienceSession = null;
+        }
+        ui.setSessionBadge(audienceSession);
+        if (sessionDialog?.open) renderSessionDialogBody();
+      }
+
+      async function refreshSessionStatus() {
+        if (!apiToken) return;
+        try {
+          const data = await callSessionApi('/api/session/status');
+          podiumList = Array.isArray(data.podiums) ? data.podiums : [];
+          updateAudienceState(data.audience || null);
+        } catch {}
+      }
+
       const ui = createControllerUI(rootEl, {
         isSim: false,
         sendMsg,
         onOpenSettings: mode === 'pwa' ? () => openSettingsDialog() : null,
-        onOpenDeckPicker: () => openDeckPickerDialog()
+        onOpenDeckPicker: () => openDeckPickerDialog(),
+        onOpenSessionMenu: apiToken ? () => openSessionMenuDialog() : null
       });
 
       // Dismissible tip when opened in mobile Safari (not yet saved to Home Screen)
@@ -1193,6 +1343,278 @@
       function openDeckPickerDialog() {
         renderDeckDialogList();
         deckDialog.showModal();
+      }
+
+      // Session & Audience Menu dialog (PWA mode: Start/Lock/End Audience + 1-Time Podium Link + Laptop Bookmark)
+      let sessionMsg = '';
+      let sessionErr = '';
+      let sessionBusy = false;
+      let confirmEndAud = false;
+      let confirmEndPod = false;
+      let confirmTimer = null;
+
+      function resetConfirms() {
+        confirmEndAud = false;
+        confirmEndPod = false;
+        clearTimeout(confirmTimer);
+        confirmTimer = null;
+      }
+
+      function formatExpTime(expSec) {
+        if (!expSec) return '';
+        try {
+          return new Date(expSec * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch {
+          return '';
+        }
+      }
+
+      function buildLaptopBookmarkUrl(deckUrlRaw) {
+        const cleanDeck = String(deckUrlRaw || '').trim().split('#')[0];
+        if (!/^https?:\/\//i.test(cleanDeck) || !apiCreds) return '';
+        const primary = getSessionRelayUrl();
+        const others = relayList.filter(u => u && u !== primary);
+        const obj = { v: 1, r: primary, room: apiCreds.room, t: apiCreds.token, p: 1 };
+        if (others.length) obj.b = others[0];
+        return `${cleanDeck}#live=${encodeLivePayload(obj)}`;
+      }
+
+      function renderSessionDialogBody() {
+        if (!sessionDialog) return;
+        const body = sessionDialog.querySelector('[data-sr-sess="body"]');
+        if (!body) return;
+        const deckInputEl = body.querySelector('#srSessDeckUrl');
+        const currentDeckUrl = deckInputEl ? deckInputEl.value : (lsGet('sr_default_deck_url') || '');
+        const aud = audienceSession;
+        const audStatusClass = aud ? (aud.locked ? 'locked' : 'live') : '';
+        const audStatusText = aud
+          ? (aud.locked ? `Locked · ${aud.phones || 0} connected` : `Live · Open (${aud.phones || 0} joined)`)
+          : 'Off · QR hidden';
+        const expLabel = aud?.exp ? `Auto-expires at ${formatExpTime(aud.exp)}` : 'QR stays off until you start it.';
+        const activePods = podiumList.length;
+
+        body.innerHTML = `
+          <div class="sr-menu-section">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div class="sr-field-label" style="margin:0">Audience QR Session</div>
+              <span class="sr-status-pill ${audStatusClass}">${esc(audStatusText)}</span>
+            </div>
+            <div style="font-size:12px;color:#94a3b8;line-height:1.4">${esc(expLabel)}</div>
+            ${!aud ? `
+              <button type="button" data-sr-sess="startAud" class="sr-dark-btn primary"${sessionBusy ? ' disabled' : ''}>Start Audience QR</button>
+            ` : `
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <button type="button" data-sr-sess="lockAud" class="sr-dark-btn secondary"${sessionBusy ? ' disabled' : ''}>${aud.locked ? 'Unlock New Joins' : 'Lock New Joins'}</button>
+                ${aud.joinUrl ? `<button type="button" data-sr-sess="copyAud" class="sr-dark-btn secondary" style="font-size:12.5px;padding:9px 12px">Copy Audience Join Link</button>` : ''}
+                <button type="button" data-sr-sess="endAud" class="sr-dark-btn danger"${sessionBusy ? ' disabled' : ''}>${confirmEndAud ? 'Tap again to confirm End Audience' : 'End Audience Session'}</button>
+              </div>
+            `}
+          </div>
+
+          <div class="sr-menu-section">
+            <div class="sr-field-label" style="margin:0">Podium Browser (GitHub Pages)</div>
+            <div>
+              <label class="sr-field-label" for="srSessDeckUrl" style="font-size:10px">Public GitHub Pages Deck URL</label>
+              <input id="srSessDeckUrl" type="url" class="sr-dark-input" value="${esc(currentDeckUrl)}" placeholder="https://you.github.io/talk/" autocomplete="off" spellcheck="false" />
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <button type="button" data-sr-sess="newPodium" class="sr-dark-btn primary" style="font-size:12.5px;padding:10px 8px"${sessionBusy ? ' disabled' : ''}>1-Time Podium Link</button>
+              <button type="button" data-sr-sess="copyBookmark" class="sr-dark-btn secondary" style="font-size:12.5px;padding:10px 8px">Laptop Bookmark</button>
+            </div>
+            ${lastPodiumUrl ? `
+              <div style="display:flex;flex-direction:column;gap:6px;background:#020617;border:1px solid #334155;border-radius:10px;padding:9px">
+                <div style="font-size:10.5px;font-weight:700;color:#93c5fd">One-time podium link (bound to 1 tab, revocable):</div>
+                <input type="text" readonly class="sr-dark-input" style="font-size:11px;padding:7px 8px" value="${esc(lastPodiumUrl)}" />
+                <div style="display:flex;gap:6px">
+                  <button type="button" data-sr-sess="copyPodium" class="sr-dark-btn secondary" style="flex:1;padding:8px 10px;font-size:12px">Copy</button>
+                  ${typeof navigator.share === 'function' ? `<button type="button" data-sr-sess="sharePodium" class="sr-dark-btn primary" style="flex:1;padding:8px 10px;font-size:12px">Share</button>` : ''}
+                </div>
+              </div>
+            ` : ''}
+            ${activePods > 0 ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:#94a3b8">
+                <span>${activePods} active 1-time podium link${activePods === 1 ? '' : 's'}</span>
+              </div>
+              <button type="button" data-sr-sess="endPodium" class="sr-dark-btn danger"${sessionBusy ? ' disabled' : ''}>${confirmEndPod ? 'Tap again to revoke Podium Link(s)' : 'End Podium Session'}</button>
+            ` : ''}
+          </div>
+
+          ${sessionMsg ? `<div style="font-size:12px;color:#86efac;padding:2px 2px">${esc(sessionMsg)}</div>` : ''}
+          ${sessionErr ? `<div style="font-size:12px;color:#fca5a5;padding:2px 2px">${esc(sessionErr)}</div>` : ''}
+        `;
+
+        const deckUrlInp = body.querySelector('#srSessDeckUrl');
+        deckUrlInp?.addEventListener('change', () => {
+          const val = deckUrlInp.value.trim();
+          if (val) lsSet('sr_default_deck_url', val);
+          else lsDel('sr_default_deck_url');
+        });
+
+        body.querySelector('[data-sr-sess="startAud"]')?.addEventListener('click', async () => {
+          resetConfirms();
+          sessionBusy = true; sessionErr = ''; sessionMsg = '';
+          renderSessionDialogBody();
+          try {
+            const data = await callSessionApi('/api/session/start-audience', {});
+            sessionMsg = 'Audience QR is now live on the projector.';
+            updateAudienceState(data.audience);
+          } catch (err) {
+            sessionErr = err.message || 'Could not start audience session';
+          } finally {
+            sessionBusy = false;
+            renderSessionDialogBody();
+          }
+        });
+
+        body.querySelector('[data-sr-sess="lockAud"]')?.addEventListener('click', async () => {
+          resetConfirms();
+          if (!audienceSession) return;
+          sessionBusy = true; sessionErr = ''; sessionMsg = '';
+          renderSessionDialogBody();
+          try {
+            const nextLocked = !audienceSession.locked;
+            const data = await callSessionApi('/api/session/lock-audience', { locked: nextLocked });
+            sessionMsg = nextLocked
+              ? 'New joins locked. Connected audience phones stay active.'
+              : 'New joins unlocked. QR code is active again.';
+            updateAudienceState(data.audience);
+          } catch (err) {
+            sessionErr = err.message || 'Could not update join lock';
+          } finally {
+            sessionBusy = false;
+            renderSessionDialogBody();
+          }
+        });
+
+        body.querySelector('[data-sr-sess="copyAud"]')?.addEventListener('click', () => {
+          if (!audienceSession?.joinUrl) return;
+          navigator.clipboard?.writeText(audienceSession.joinUrl).catch(() => {});
+          sessionMsg = 'Copied audience join link.';
+          sessionErr = '';
+          renderSessionDialogBody();
+        });
+
+        body.querySelector('[data-sr-sess="endAud"]')?.addEventListener('click', async () => {
+          if (!confirmEndAud) {
+            confirmEndAud = true;
+            confirmEndPod = false;
+            clearTimeout(confirmTimer);
+            confirmTimer = setTimeout(() => { confirmEndAud = false; renderSessionDialogBody(); }, 4500);
+            renderSessionDialogBody();
+            return;
+          }
+          resetConfirms();
+          sessionBusy = true; sessionErr = ''; sessionMsg = '';
+          renderSessionDialogBody();
+          try {
+            await callSessionApi('/api/session/end-audience', {});
+            sessionMsg = 'Audience session ended and all audience phones disconnected.';
+            updateAudienceState(null);
+          } catch (err) {
+            sessionErr = err.message || 'Could not end audience session';
+          } finally {
+            sessionBusy = false;
+            renderSessionDialogBody();
+          }
+        });
+
+        body.querySelector('[data-sr-sess="newPodium"]')?.addEventListener('click', async () => {
+          resetConfirms();
+          const deckUrl = (deckUrlInp?.value || '').trim();
+          if (deckUrl) lsSet('sr_default_deck_url', deckUrl);
+          sessionBusy = true; sessionErr = ''; sessionMsg = '';
+          renderSessionDialogBody();
+          try {
+            const data = await callSessionApi('/api/session/podium-link', { deckUrl });
+            lastPodiumUrl = data.launchUrl || ('#live=' + data.payload);
+            navigator.clipboard?.writeText(lastPodiumUrl).catch(() => {});
+            sessionMsg = data.launchUrl
+              ? '1-time podium link created & copied! Open it on the podium browser.'
+              : '1-time podium token created & copied! Paste it in the presentation Remote modal (R).';
+            await refreshSessionStatus();
+          } catch (err) {
+            sessionErr = err.message || 'Could not create podium link';
+          } finally {
+            sessionBusy = false;
+            renderSessionDialogBody();
+          }
+        });
+
+        body.querySelector('[data-sr-sess="copyPodium"]')?.addEventListener('click', () => {
+          if (!lastPodiumUrl) return;
+          navigator.clipboard?.writeText(lastPodiumUrl).catch(() => {});
+          sessionMsg = 'Copied 1-time podium link.';
+          sessionErr = '';
+          renderSessionDialogBody();
+        });
+
+        body.querySelector('[data-sr-sess="sharePodium"]')?.addEventListener('click', () => {
+          if (!lastPodiumUrl || typeof navigator.share !== 'function') return;
+          navigator.share({ title: 'Presenter Podium Link', url: /^https?:\/\//i.test(lastPodiumUrl) ? lastPodiumUrl : undefined, text: lastPodiumUrl }).catch(() => {});
+        });
+
+        body.querySelector('[data-sr-sess="copyBookmark"]')?.addEventListener('click', () => {
+          resetConfirms();
+          const deckUrl = (deckUrlInp?.value || '').trim();
+          if (deckUrl) lsSet('sr_default_deck_url', deckUrl);
+          const url = buildLaptopBookmarkUrl(deckUrl);
+          if (!url) {
+            sessionErr = 'Enter your public GitHub Pages deck URL (https://...) first.';
+            sessionMsg = '';
+            renderSessionDialogBody();
+            return;
+          }
+          navigator.clipboard?.writeText(url).catch(() => {});
+          sessionErr = '';
+          sessionMsg = 'Copied private laptop bookmark! Save it in your laptop browser (never share publicly).';
+          renderSessionDialogBody();
+        });
+
+        body.querySelector('[data-sr-sess="endPodium"]')?.addEventListener('click', async () => {
+          if (!confirmEndPod) {
+            confirmEndPod = true;
+            confirmEndAud = false;
+            clearTimeout(confirmTimer);
+            confirmTimer = setTimeout(() => { confirmEndPod = false; renderSessionDialogBody(); }, 4500);
+            renderSessionDialogBody();
+            return;
+          }
+          resetConfirms();
+          sessionBusy = true; sessionErr = ''; sessionMsg = '';
+          renderSessionDialogBody();
+          try {
+            await callSessionApi('/api/session/end-podium', {});
+            lastPodiumUrl = '';
+            sessionMsg = 'All 1-time podium links revoked and disconnected.';
+            await refreshSessionStatus();
+          } catch (err) {
+            sessionErr = err.message || 'Could not revoke podium links';
+          } finally {
+            sessionBusy = false;
+            renderSessionDialogBody();
+          }
+        });
+      }
+
+      function openSessionMenuDialog() {
+        resetConfirms();
+        sessionMsg = '';
+        sessionErr = '';
+        if (!sessionDialog) {
+          sessionDialog = document.createElement('dialog');
+          sessionDialog.className = 'sr-slide-dialog';
+          sessionDialog.setAttribute('aria-label', 'Session and audience controls');
+          sessionDialog.innerHTML = `<header><h2>Session &amp; Audience</h2><button type="button" class="sr-slide-close">Close</button></header>
+            <div class="sr-settings-body" data-sr-sess="body"></div>`;
+          rootEl.appendChild(sessionDialog);
+          sessionDialog.querySelector('.sr-slide-close').addEventListener('click', () => {
+            resetConfirms();
+            sessionDialog.close();
+          });
+        }
+        renderSessionDialogBody();
+        sessionDialog.showModal();
+        refreshSessionStatus();
       }
 
       // Settings dialog (PWA mode)
@@ -1406,6 +1828,7 @@
           conn.status = 'connected';
           reconcileDecks();
           sendToRelay(conn.url, { type: 'request_state' });
+          if (apiToken) refreshSessionStatus();
         };
 
         sock.onmessage = (ev) => {
@@ -1477,6 +1900,14 @@
             if (!activeCompositeKey || compositeKey === activeCompositeKey) {
               ui.setGestureState(msg);
             }
+          } else if (msg.type === 'audience_session') {
+            updateAudienceState(msg.active ? msg : null);
+          } else if (msg.type === 'audience_status') {
+            if (audienceSession && Number.isInteger(msg.phones)) {
+              audienceSession.phones = msg.phones;
+              ui.setSessionBadge(audienceSession);
+              if (sessionDialog?.open) renderSessionDialogBody();
+            }
           }
         };
 
@@ -1531,6 +1962,8 @@
         }
         deckDialog?.remove();
         settingsDialog?.remove();
+        sessionDialog?.remove();
+        resetConfirms();
       };
     }
 
@@ -1844,7 +2277,7 @@
      ========================================================================== */
   function init(opts = {}) {
     injectStyles();
-    const { stageSelector = '#slideStage', fullscreenSelector = '', getState, onNav, onAction, onGrid, onFullscreen, onStatusChange, bindKeyR = true, gesture = {} } = opts;
+    const { stageSelector = '#slideStage', fullscreenSelector = '', getState, onNav, onAction, onGrid, onFullscreen, onStatusChange, onAudienceSession, bindKeyR = true, gesture = {} } = opts;
     const gestureOpts = {
       activateRadius: Number(gesture.activateRadius) > 0 ? Number(gesture.activateRadius) : 0.045,
       deactivateRadius: Number(gesture.deactivateRadius) > 0 ? Number(gesture.deactivateRadius) : 0.09
@@ -1853,19 +2286,65 @@
 
     function safeGet(kind, key) { try { return global[kind]?.getItem(key) ?? null; } catch { return null; } }
     function safeSet(kind, key, val) { try { global[kind]?.setItem(key, val); } catch {} }
-    function safeRemove(kind, key) { try { global[kind]?.removeItem(key); } catch {} }
+    function safeRemove(kind, key) { try { global[kind]?.removeItem(key) ?? null; } catch {} }
 
     const isHttpUrl = (u) => Boolean(u && /^https?:\/\//i.test(u));
     const defaults = global.SLIDE_REMOTE_DEFAULTS || {};
+    const isPublicMode = Boolean(defaults.publicMode || opts.autoConnect === false);
 
-    const rawPersistentKey = opts.presenterKey || defaults.presenterKey || safeGet('localStorage', 'sr_presenter_key') || '';
+    // Bootstrap private presenter/podium session from #live=<base64url> without leaking to GitHub or URL bar
+    function consumeHashLiveSession() {
+      const rawHash = String(location.hash || '');
+      if (!rawHash.includes('live=')) return null;
+      const parsed = parseLiveLink(rawHash);
+      if (!parsed) return null;
+      // Preserve any slide hash like #s12 if combined as #s12&live=...
+      const keptParts = rawHash.replace(/^#/, '').split('&').filter(p => p && !p.startsWith('live='));
+      try {
+        const cleanUrl = location.pathname + location.search + (keptParts.length ? '#' + keptParts.join('&') : '');
+        history.replaceState(null, '', cleanUrl);
+      } catch {}
+      if (parsed.exp && Date.now() / 1000 >= parsed.exp) return null;
+      safeSet('sessionStorage', 'sr_live_session', JSON.stringify(parsed));
+      return parsed;
+    }
+
+    function loadStoredLiveSession() {
+      try {
+        const raw = safeGet('sessionStorage', 'sr_live_session');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.relay || !parsed.room || !parsed.token) return null;
+        if (parsed.exp && Date.now() / 1000 >= parsed.exp) {
+          safeRemove('sessionStorage', 'sr_live_session');
+          return null;
+        }
+        return parsed;
+      } catch {
+        return null;
+      }
+    }
+
+    let liveSession = consumeHashLiveSession() || loadStoredLiveSession();
+
+    const rawPersistentKey = isPublicMode ? '' : (opts.presenterKey || defaults.presenterKey || safeGet('localStorage', 'sr_presenter_key') || '');
     const persistentCreds = deriveKeyCredentials(rawPersistentKey) ||
       ((opts.persistent && opts.room && opts.token) ? { room: opts.room, token: opts.token, persistent: true } : null) ||
       ((defaults.persistent && defaults.room && defaults.token) ? { room: defaults.room, token: defaults.token, persistent: true } : null);
 
     let useTempSession = safeGet('sessionStorage', 'sr_temp_mode') === '1';
-    let room = '', token = '', isPersistent = false;
+    let room = '', token = '', podId = '', sessionExp = null, isPersistent = false;
     function resolveCredentials() {
+      if (liveSession) {
+        room = liveSession.room;
+        token = liveSession.token;
+        podId = liveSession.podId || '';
+        sessionExp = liveSession.exp || null;
+        isPersistent = Boolean(liveSession.persistent || liveSession.podId);
+        return;
+      }
+      podId = '';
+      sessionExp = null;
       const qRoom = (params.get('room') || '').trim();
       const qToken = (params.get('token') || '').trim();
       if (qRoom && qToken.length >= 6) {
@@ -1888,17 +2367,52 @@
     }
     resolveCredentials();
 
-    // Fresh per-tab deckId so duplicated tabs never collide on the relay
-    const deckId = 'd_' + randId(8);
+    // Tab-scoped deckId so a 1-time podium tab survives refresh while separate tabs stay distinct
+    const deckId = safeGet('sessionStorage', 'sr_deck_id') || ('d_' + randId(8));
+    safeSet('sessionStorage', 'sr_deck_id', deckId);
     function getDeckTitle() {
       const raw = opts.deckTitle || document.title || (location.pathname.split('/').pop() || '').replace(/\.html?$/i, '') || 'Presentation';
       return String(raw).trim().slice(0, 120) || 'Presentation';
     }
 
-    let relayBase = params.get('relay') || safeGet('localStorage', 'sr_relay_base') || opts.relayBase || defaults.relayBase ||
-      ((location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : '');
-    let backupRelay = params.get('backup') || safeGet('localStorage', 'sr_backup_relay') || opts.backupRelay || defaults.backupRelay || '';
+    let relayBase = liveSession?.relay
+      || params.get('relay')
+      || (isPublicMode ? '' : (safeGet('localStorage', 'sr_relay_base') || opts.relayBase || defaults.relayBase ||
+        ((location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : '')));
+    let backupRelay = liveSession?.backupRelay
+      || params.get('backup')
+      || (isPublicMode ? '' : (safeGet('localStorage', 'sr_backup_relay') || opts.backupRelay || defaults.backupRelay || ''));
     let usingBackup = false;
+    let audienceSession = null;
+
+    function emitAudienceSession(next) {
+      audienceSession = (next && next.active) ? { ...next, active: true } : null;
+      onAudienceSession?.(audienceSession);
+      try {
+        global.dispatchEvent?.(new CustomEvent('slides-remote:audience', { detail: audienceSession }));
+      } catch {}
+    }
+
+    function reportAudiencePhones(phones) {
+      if (!Number.isInteger(phones) || phones < 0) return;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try { ws.send(JSON.stringify({ type: 'audience_status', phones })); } catch {}
+      }
+    }
+
+    function applyLiveLink(raw) {
+      const parsed = parseLiveLink(raw);
+      if (!parsed) return false;
+      if (parsed.exp && Date.now() / 1000 >= parsed.exp) return false;
+      liveSession = parsed;
+      safeSet('sessionStorage', 'sr_live_session', JSON.stringify(parsed));
+      relayBase = parsed.relay;
+      backupRelay = parsed.backupRelay || '';
+      resolveCredentials();
+      connect(false);
+      refreshModal();
+      return true;
+    }
 
     let ws = null, reconnectTimer = null, connectTimer = null, remoteCount = 0;
     let modalEl = null, simEl = null, simUI = null, laserEl = null, laserVis = null, laserTimer = null;
@@ -2441,7 +2955,16 @@
       usingBackup = (preferBackup && hasBackup) || (!hasPrimary && hasBackup);
 
       const targetBase = getActiveBase();
-      const wsUrl = buildWsUrl(targetBase, room, token, 'deck', { deckId, deckTitle: getDeckTitle() });
+      if (sessionExp && Date.now() / 1000 >= sessionExp) {
+        liveSession = null;
+        safeRemove('sessionStorage', 'sr_live_session');
+        if (isPublicMode) { relayBase = ''; backupRelay = ''; }
+        resolveCredentials();
+        emitAudienceSession(null);
+        emitStatus('ended');
+        return;
+      }
+      const wsUrl = buildWsUrl(targetBase, room, token, 'deck', { deckId, deckTitle: getDeckTitle(), podId, exp: sessionExp });
       if (!wsUrl) { emitStatus('local'); return; }
 
       emitStatus('connecting');
@@ -2477,15 +3000,26 @@
           remoteCount = msg.remotes || 0;
           emitStatus('connected');
           if (remoteCount > 0) sync();
+        } else if (msg.type === 'audience_session') {
+          emitAudienceSession(msg.active ? msg : null);
         } else {
           handleCommand(msg);
         }
       };
-      sock.onclose = () => {
+      sock.onclose = (ev) => {
         if (sock !== ws) return;
         clearTimeout(connectTimer);
         ws = null;
         remoteCount = 0;
+        if (ev && (ev.code === 4000 || ev.code === 4003)) {
+          liveSession = null;
+          safeRemove('sessionStorage', 'sr_live_session');
+          if (isPublicMode) { relayBase = ''; backupRelay = ''; }
+          resolveCredentials();
+          emitAudienceSession(null);
+          emitStatus('ended');
+          return;
+        }
         // Automatic failover: if primary failed to open and a backup relay is configured, switch immediately
         if (!opened && !usingBackup && canFailoverToBackup) {
           connect(true);
@@ -2506,16 +3040,31 @@
       if (status === 'connected' && remoteCount > 0) el.innerHTML = `<span style="color:#15803d;font-weight:700">● ${remoteCount} phone connected${tag}</span>`;
       else if (status === 'connected') el.innerHTML = `<span style="color:#1d5ca8;font-weight:600">● Relay ready${tag} · ${isPersistent ? 'open saved app' : 'scan QR'}</span>`;
       else if (status === 'connecting') el.innerHTML = `<span style="color:#5b6472">Connecting${tag}…</span>`;
-      else if (status === 'local') el.innerHTML = `<span>Local preview · paste Relay URL or test Simulator</span>`;
+      else if (status === 'ended') el.innerHTML = `<span style="color:#b34712;font-weight:600">Session ended by presenter</span>`;
+      else if (status === 'local') el.innerHTML = `<span>${isPublicMode ? 'Public reader mode · offline' : 'Local preview · paste Relay URL or test Simulator'}</span>`;
       else el.innerHTML = `<span style="color:#b34712">Relay offline · trying backup / reconnect</span>`;
     }
 
     function renderModalLeftBox(link) {
+      if (podId) {
+        return `<div style="width:100%;height:100%;border-radius:8px;background:#0f172a;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;gap:6px">
+          <div style="font-size:26px;line-height:1">🔒</div>
+          <div style="font-size:12.5px;font-weight:800;color:#86efac">1-Time Podium</div>
+          <div style="font-size:10.5px;line-height:1.35;color:#cbd5e1">Bound to this tab. Revocable from your phone remote.</div>
+        </div>`;
+      }
       if (isPersistent) {
         return `<div style="width:100%;height:100%;border-radius:8px;background:#0f172a;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;gap:6px">
           <div style="font-size:26px;line-height:1">🔑</div>
           <div style="font-size:12.5px;font-weight:800;color:#93c5fd">Persistent Key</div>
           <div style="font-size:10.5px;line-height:1.35;color:#cbd5e1">Auto-pairs with your saved Slides Remote app. No QR exposed on projector.</div>
+        </div>`;
+      }
+      if (isPublicMode && !getActiveBase()) {
+        return `<div style="width:100%;height:100%;border-radius:8px;background:#f8fafc;color:#475569;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;gap:6px">
+          <div style="font-size:24px;line-height:1">📖</div>
+          <div style="font-size:12px;font-weight:800;color:#14213d">Public Reader</div>
+          <div style="font-size:10.5px;line-height:1.35">No relay connected. Presenters can paste a private podium link.</div>
         </div>`;
       }
       return renderQRSvg(link);
@@ -2544,7 +3093,7 @@
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2ddd3;padding-bottom:10px;margin-bottom:14px">
             <div>
               <div style="font-size:16px;font-weight:800">Phone Controller &amp; Laser Pointer</div>
-              <div data-sr-m="sub" style="font-size:12px;color:#5b6472;margin-top:2px">${isPersistent ? 'Persistent key active — open your saved Slides Remote app (no QR needed).' : 'Scan with your phone camera — no Tailscale needed on the projector PC.'}</div>
+              <div data-sr-m="sub" style="font-size:12px;color:#5b6472;margin-top:2px">${podId ? '1-time podium session active — controlled by your phone remote.' : (isPersistent ? 'Persistent key active — open your saved Slides Remote app (no QR needed).' : (isPublicMode ? 'Public reader mode — paste a private podium link from your phone remote to present.' : 'Scan with your phone camera — no Tailscale needed on the projector PC.'))}</div>
             </div>
             <button data-sr-m="close" class="sr-btn" style="background:#f1f5f9;color:#14213d">Esc</button>
           </div>
@@ -2555,8 +3104,8 @@
             </div>
             <div style="display:flex;flex-direction:column;gap:9px;font-size:12px">
               <div>
-                <div style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:3px">Primary Relay (Tailscale Funnel)</div>
-                <input data-sr-m="relay" value="${esc(relayBase)}" placeholder="https://machine.tailnet.ts.net:10000" />
+                <div style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:3px">${isPublicMode ? 'Podium Link / Primary Relay' : 'Primary Relay (Tailscale Funnel)'}</div>
+                <input data-sr-m="relay" value="${esc(relayBase)}" placeholder="${isPublicMode ? 'Paste #live=... podium link or relay URL' : 'https://machine.tailnet.ts.net:10000'}" />
               </div>
               <div>
                 <div style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:3px">Backup Relay (Cloudflare Worker · auto-failover)</div>
@@ -2568,7 +3117,7 @@
               <div>
                 <div data-sr-m="linkLabel" style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:3px">${isPersistent ? 'Saved Remote App URL (key kept private)' : 'Phone Remote Link'}</div>
                 <div style="display:flex;gap:6px">
-                  <input data-sr-m="link" readonly value="${esc(link)}" />
+                  <input data-sr-m="link" readonly value="${esc((isPublicMode && !getActiveBase()) ? '' : link)}" placeholder="(offline public reader mode)" />
                   <button data-sr-m="copy" class="sr-btn" style="background:#ece8e1;color:#14213d">Copy</button>
                 </div>
               </div>
@@ -2583,12 +3132,24 @@
       modalEl.addEventListener('click', e => { if (e.target === modalEl) closeModal(); });
       modalEl.querySelector('[data-sr-m="close"]').onclick = closeModal;
       modalEl.querySelector('[data-sr-m="connect"]').onclick = () => {
-        relayBase = modalEl.querySelector('[data-sr-m="relay"]').value.trim().replace(/\/+$/, '');
-        backupRelay = modalEl.querySelector('[data-sr-m="backup"]').value.trim().replace(/\/+$/, '');
-        if (relayBase) safeSet('localStorage', 'sr_relay_base', relayBase);
-        else safeRemove('localStorage', 'sr_relay_base');
-        if (backupRelay) safeSet('localStorage', 'sr_backup_relay', backupRelay);
-        else safeRemove('localStorage', 'sr_backup_relay');
+        const rawRelay = modalEl.querySelector('[data-sr-m="relay"]').value.trim();
+        const rawBackup = modalEl.querySelector('[data-sr-m="backup"]').value.trim();
+        if (applyLiveLink(rawRelay) || applyLiveLink(rawBackup)) {
+          closeModal();
+          openModal();
+          return;
+        }
+        liveSession = null;
+        safeRemove('sessionStorage', 'sr_live_session');
+        resolveCredentials();
+        relayBase = rawRelay.replace(/\/+$/, '');
+        backupRelay = rawBackup.replace(/\/+$/, '');
+        if (!isPublicMode) {
+          if (relayBase) safeSet('localStorage', 'sr_relay_base', relayBase);
+          else safeRemove('localStorage', 'sr_relay_base');
+          if (backupRelay) safeSet('localStorage', 'sr_backup_relay', backupRelay);
+          else safeRemove('localStorage', 'sr_backup_relay');
+        }
         connect(false);
         refreshModal();
       };
@@ -2678,7 +3239,10 @@
       toggleFullscreen: toggleFullscreenRemote,
       registerGesture,
       deactivateGesture,
-      getActiveGesture: () => activeGesture ? { el: activeGesture.el, type: activeGesture.type, config: activeGesture.config } : null
+      getActiveGesture: () => activeGesture ? { el: activeGesture.el, type: activeGesture.type, config: activeGesture.config } : null,
+      getAudienceSession: () => audienceSession,
+      reportAudiencePhones,
+      applyLiveLink
     };
   }
 
@@ -2691,6 +3255,9 @@
     gestureTypes,
     deriveKeyCredentials,
     sha256Hex,
-    parseSetupInput
+    parseSetupInput,
+    encodeLivePayload,
+    decodeLivePayload,
+    parseLiveLink
   };
 })(window);

@@ -15,8 +15,8 @@ const SHA256_K = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
 ]);
 
-export function sha256Hex(str) {
-  const bytes = new TextEncoder().encode(String(str ?? ''));
+function sha256Bytes(inputBytes) {
+  const bytes = inputBytes instanceof Uint8Array ? inputBytes : new TextEncoder().encode(String(inputBytes ?? ''));
   const bitLen = bytes.length * 8;
   const paddedLen = (((bytes.length + 9) + 63) >> 6) << 6;
   const buf = new Uint8Array(paddedLen);
@@ -52,14 +52,67 @@ export function sha256Hex(str) {
     h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
   }
 
-  return [h0, h1, h2, h3, h4, h5, h6, h7]
-    .map(v => v.toString(16).padStart(8, '0'))
-    .join('');
+  const out = new Uint8Array(32);
+  const outView = new DataView(out.buffer);
+  outView.setUint32(0, h0, false);
+  outView.setUint32(4, h1, false);
+  outView.setUint32(8, h2, false);
+  outView.setUint32(12, h3, false);
+  outView.setUint32(16, h4, false);
+  outView.setUint32(20, h5, false);
+  outView.setUint32(24, h6, false);
+  outView.setUint32(28, h7, false);
+  return out;
+}
+
+function bytesToHex(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, '0');
+  return s;
+}
+
+export function sha256Hex(str) {
+  return bytesToHex(sha256Bytes(new TextEncoder().encode(String(str ?? ''))));
+}
+
+export function hmacSha256Hex(keyStr, msgStr) {
+  const enc = new TextEncoder();
+  let keyBytes = enc.encode(String(keyStr ?? ''));
+  if (keyBytes.length > 64) keyBytes = sha256Bytes(keyBytes);
+  const blockKey = new Uint8Array(64);
+  blockKey.set(keyBytes);
+  const ipad = new Uint8Array(64);
+  const opad = new Uint8Array(64);
+  for (let i = 0; i < 64; i++) {
+    ipad[i] = blockKey[i] ^ 0x36;
+    opad[i] = blockKey[i] ^ 0x5c;
+  }
+  const msgBytes = enc.encode(String(msgStr ?? ''));
+  const inner = new Uint8Array(64 + msgBytes.length);
+  inner.set(ipad);
+  inner.set(msgBytes, 64);
+  const innerHash = sha256Bytes(inner);
+  const outer = new Uint8Array(64 + 32);
+  outer.set(opad);
+  outer.set(innerHash, 64);
+  return bytesToHex(sha256Bytes(outer));
+}
+
+export function timingSafeEqualStr(a, b) {
+  const sa = String(a ?? '');
+  const sb = String(b ?? '');
+  const len = Math.max(sa.length, sb.length);
+  let diff = sa.length ^ sb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+  }
+  return diff === 0;
 }
 
 /**
  * Derive deterministic WebSocket room + token credentials from a persistent presenter key.
  * Keeping the raw key out of exported deck HTML prevents leaking the master secret.
+ * `apiToken` and `hmacSecret` are used only by the phone remote and relay server.
  */
 export function deriveKeyCredentials(presenterKey) {
   const key = String(presenterKey ?? '').trim();
@@ -67,8 +120,79 @@ export function deriveKeyCredentials(presenterKey) {
   return {
     room: 'pk_' + sha256Hex('slides-remote:room:v1:' + key).slice(0, 24),
     token: sha256Hex('slides-remote:token:v1:' + key).slice(0, 32),
+    apiToken: sha256Hex('slides-remote:api:v1:' + key).slice(0, 48),
+    hmacSecret: sha256Hex('slides-remote:hmac:v1:' + key),
     persistent: true
   };
+}
+
+export function signAudienceJoinToken(presenterKey, room, expSec) {
+  const creds = deriveKeyCredentials(presenterKey);
+  if (!creds) return '';
+  return hmacSha256Hex(creds.hmacSecret, `aud-join:v1:${room}:${expSec}`).slice(0, 32);
+}
+
+export function signAudienceDeckToken(presenterKey, room, expSec) {
+  const creds = deriveKeyCredentials(presenterKey);
+  if (!creds) return '';
+  return hmacSha256Hex(creds.hmacSecret, `aud-deck:v1:${room}:${expSec}`).slice(0, 32);
+}
+
+export function signPodiumDeckToken(presenterKey, podId, expSec) {
+  const creds = deriveKeyCredentials(presenterKey);
+  if (!creds) return '';
+  return hmacSha256Hex(creds.hmacSecret, `pod-deck:v1:${podId}:${expSec}`).slice(0, 32);
+}
+
+export function verifyAudienceToken(presenterKey, { room, token, exp, role, nowSec = Math.floor(Date.now() / 1000) }) {
+  if (!room || !/^aud_[a-f0-9]{8,24}$/.test(room)) return { ok: false, reason: 'invalid_room' };
+  const expNum = Number(exp);
+  if (!Number.isSafeInteger(expNum) || expNum <= nowSec) return { ok: false, reason: 'expired' };
+  const expected = role === 'deck'
+    ? signAudienceDeckToken(presenterKey, room, expNum)
+    : signAudienceJoinToken(presenterKey, room, expNum);
+  if (!expected || !timingSafeEqualStr(token, expected)) return { ok: false, reason: 'invalid_token' };
+  return { ok: true, exp: expNum };
+}
+
+export function verifyPodiumToken(presenterKey, { podId, token, exp, role, nowSec = Math.floor(Date.now() / 1000) }) {
+  if (role !== 'deck') return { ok: false, reason: 'invalid_role' };
+  if (!podId || !/^pod_[a-f0-9]{8,24}$/.test(podId)) return { ok: false, reason: 'invalid_podium' };
+  const expNum = Number(exp);
+  if (!Number.isSafeInteger(expNum) || expNum <= nowSec) return { ok: false, reason: 'expired' };
+  const expected = signPodiumDeckToken(presenterKey, podId, expNum);
+  if (!expected || !timingSafeEqualStr(token, expected)) return { ok: false, reason: 'invalid_token' };
+  return { ok: true, exp: expNum };
+}
+
+export function verifyApiBearer(presenterKey, authHeader) {
+  const creds = deriveKeyCredentials(presenterKey);
+  if (!creds || typeof authHeader !== 'string') return false;
+  const m = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
+  if (!m) return false;
+  return timingSafeEqualStr(m[1], creds.apiToken);
+}
+
+export function encodeLivePayload(obj) {
+  const json = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function decodeLivePayload(str) {
+  try {
+    const raw = String(str ?? '').trim().replace(/-/g, '+').replace(/_/g, '/');
+    const pad = raw.length % 4 ? '='.repeat(4 - (raw.length % 4)) : '';
+    const bin = atob(raw + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 // 192x192 PNG app icon (dark slate touchpad + glowing red laser dot + nav buttons)

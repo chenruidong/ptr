@@ -442,8 +442,9 @@
     return;
   }
   const params = new URLSearchParams(location.hash.slice(1));
-  const room = params.get('r'), token = params.get('t');
-  let socket = null, timer = null, attempts = 0, decks = 0, receivedState = false;
+  const room = params.get('r'), token = params.get('t'), expRaw = params.get('e');
+  const expNum = expRaw && /^\d+$/.test(expRaw) ? Number(expRaw) : null;
+  let socket = null, timer = null, attempts = 0, decks = 0, receivedState = false, everOpened = false, terminalStop = false;
   const ui = window.mountAudience(root, {send(msg) {
     if (socket?.readyState !== WebSocket.OPEN || !decks || !receivedState) return false;
     try { socket.send(JSON.stringify(msg)); return true; } catch { return false; }
@@ -462,6 +463,17 @@
     return (/^talk-maze-joystick-\d+$/.test(key) && activity.kind === 'joystick' && activity.prompt === 'Steer the maze together') ||
            (/^talk-maze-result-\d+$/.test(key) && activity.kind === 'result' && activity.prompt === 'Maze cleared!');
   }
+  function stopSession(statusLabel, title, help) {
+    terminalStop = true;
+    clearTimeout(timer);
+    timer = null;
+    decks = 0;
+    receivedState = false;
+    ui.render({key: null, activity: null});
+    ui.setStatus(statusLabel, false);
+    root.querySelector('.p-title').textContent = title;
+    root.querySelector('.p-help').textContent = help;
+  }
   if (new URLSearchParams(location.search).get('talk') === 'mit-boost-2026') root.append(browse);
   if (!room || !token || !['http:','https:'].includes(location.protocol)) {
     ui.setStatus('Scan the slide’s audience QR',false);
@@ -469,15 +481,31 @@
     root.querySelector('.p-help').textContent = 'Scan the audience QR code on the presentation screen to open this room.';
     return;
   }
+  if (expNum && Date.now() / 1000 >= expNum) {
+    stopSession('Session ended', 'Audience session ended', 'This live audience session has expired.');
+    return;
+  }
   const url = new URL('/ws',location.origin);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.search = new URLSearchParams({room,token,role:'remote'}).toString();
+  const wsParams = {room,token,role:'remote'};
+  if (expRaw) wsParams.e = expRaw;
+  url.search = new URLSearchParams(wsParams).toString();
   function schedule() {
+    if (terminalStop) return;
+    if (expNum && Date.now() / 1000 >= expNum) {
+      stopSession('Session ended', 'Audience session ended', 'This live audience session has expired.');
+      return;
+    }
+    if (!everOpened && attempts >= 3) {
+      stopSession('Session unavailable', 'Session unavailable', 'This audience link is closed or expired. Scan the current QR code on screen if a talk is live.');
+      return;
+    }
     ui.setStatus('Reconnecting…',false);
     clearTimeout(timer);
     timer = setTimeout(connect, Math.min(10000, 500 * 2**Math.min(5,attempts++)));
   }
   function connect() {
+    if (terminalStop) return;
     clearTimeout(timer);
     if (socket && [WebSocket.CONNECTING, WebSocket.OPEN].includes(socket.readyState)) return;
     decks = 0; receivedState = false;
@@ -487,6 +515,7 @@
     socket = ws;
     ws.onopen = () => {
       if (socket !== ws) return;
+      everOpened = true;
       attempts = 0; ui.setStatus('Waiting for presenter',false);
       ws.send(JSON.stringify({type:'request_state'}));
     };
@@ -505,7 +534,23 @@
       const ready = decks > 0 && receivedState;
       ui.setStatus(ready ? 'Connected' : 'Waiting for presenter',ready);
     };
-    ws.onclose = () => { if (socket === ws) { socket = null; schedule(); } };
+    ws.onclose = event => {
+      if (socket !== ws) return;
+      socket = null;
+      if (event.code === 4000) {
+        stopSession('Session ended', 'Session ended', 'The presenter has ended this audience session. Thank you for participating!');
+        return;
+      }
+      if (event.code === 4003) {
+        stopSession('Joining closed', 'Joining is closed', 'The presenter has locked new joins for this session.');
+        return;
+      }
+      if (event.code === 4008) {
+        stopSession('Room full', 'Audience room is full', 'This live session has reached its participant limit.');
+        return;
+      }
+      schedule();
+    };
   }
   addEventListener('pagehide', () => {
     clearTimeout(timer); const old = socket; socket = null; old?.close();
