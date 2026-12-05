@@ -71,6 +71,9 @@ const DEFAULT_AUDIENCE_TTL_SEC = 2 * 60 * 60;
 const MAX_AUDIENCE_TTL_SEC = 4 * 60 * 60;
 const DEFAULT_PODIUM_TTL_SEC = 4 * 60 * 60;
 const MAX_PODIUM_TTL_SEC = 6 * 60 * 60;
+const PODIUM_CLAIM_TTL_SEC = 5 * 60;
+const MAX_CLAIM_FAILS = 5;
+const CLAIM_LOCKOUT_MS = 60 * 1000;
 const MAX_AUDIENCE_SOCKETS = 250;
 const MAX_MESSAGE_BYTES = 16384;
 const AUDIENCE_RATE_LIMIT_PER_SEC = 35;
@@ -83,6 +86,40 @@ let activeAudience = null;
 const audienceMeta = new Map();
 /** @type {Map<string, { exp: number, boundDeckId: string | null, closed: boolean }>} */
 const podiumSessions = new Map();
+/** @type {Map<string, { podId: string, payload: string, launchUrl: string, exp: number, claimExp: number }>} */
+const podiumClaims = new Map();
+const claimLock = { failCount: 0, lockedUntil: 0 };
+
+function randomSixDigits() {
+  return String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+}
+
+function claimPodiumCode(code, { requireLaunchUrl = false } = {}) {
+  const nowMs = Date.now();
+  if (claimLock.lockedUntil && nowMs < claimLock.lockedUntil) {
+    return { status: 429, ok: false, error: 'Too many failed attempts. Create a new code on your phone.' };
+  }
+  const entry = /^\d{6}$/.test(code) ? podiumClaims.get(code) : null;
+  const pod = entry ? podiumSessions.get(entry.podId) : null;
+  if (!entry || !pod || pod.closed || nowMs >= entry.claimExp * 1000 || nowMs >= entry.exp * 1000) {
+    if (entry) podiumClaims.delete(code);
+    claimLock.failCount++;
+    if (claimLock.failCount >= MAX_CLAIM_FAILS) {
+      podiumClaims.clear();
+      claimLock.failCount = 0;
+      claimLock.lockedUntil = nowMs + CLAIM_LOCKOUT_MS;
+      return { status: 429, ok: false, error: 'Too many failed attempts. Pending codes cleared; create a new code on your phone.' };
+    }
+    return { status: 404, ok: false, error: 'Code expired, invalid, or already used.' };
+  }
+  if (requireLaunchUrl && !entry.launchUrl) {
+    return { status: 400, ok: false, noDeckUrl: true, error: 'No deck URL was saved with this code. Open your deck, press R, and enter this 6-digit code there.' };
+  }
+  podiumClaims.delete(code);
+  claimLock.failCount = 0;
+  claimLock.lockedUntil = 0;
+  return { status: 200, ok: true, podId: entry.podId, payload: entry.payload, launchUrl: entry.launchUrl, exp: entry.exp };
+}
 
 function clampTtl(val, fallback, min, max) {
   const n = Number(val);
@@ -709,14 +746,21 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/session/podium-link' && req.method === 'POST') {
       const ttlSec = clampTtl(body.ttlSec, DEFAULT_PODIUM_TTL_SEC, 300, MAX_PODIUM_TTL_SEC);
-      const exp = Math.floor(Date.now() / 1000) + ttlSec;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const exp = nowSec + ttlSec;
+      const claimExp = nowSec + PODIUM_CLAIM_TTL_SEC;
       const podId = 'pod_' + crypto.randomBytes(6).toString('hex');
+      const code = randomSixDigits();
       const podToken = signPodiumDeckToken(PRESENTER_KEY, podId, exp);
       podiumSessions.set(podId, { exp, boundDeckId: null, closed: false });
       const payload = encodeLivePayload({ v: 1, r: baseOrigin, room: PRESENTER_CREDS.room, pod: podId, t: podToken, e: exp });
       const deckBase = cleanDeckUrl(body.deckUrl);
       const launchUrl = deckBase ? `${deckBase}#live=${payload}` : '';
-      sendJson(res, 200, { ok: true, podId, exp, payload, launchUrl });
+      const shortUrl = `${baseOrigin}/p/${code}`;
+      podiumClaims.set(code, { podId, payload, launchUrl, exp, claimExp });
+      claimLock.failCount = 0;
+      claimLock.lockedUntil = 0;
+      sendJson(res, 200, { ok: true, code, shortUrl, claimExp, podId, exp, payload, launchUrl });
       return;
     }
 
@@ -728,6 +772,9 @@ const server = http.createServer(async (req, res) => {
           info.closed = true;
           revoked++;
         }
+      }
+      for (const [c, info] of podiumClaims.entries()) {
+        if (!targetPodId || info.podId === targetPodId) podiumClaims.delete(c);
       }
       const pkRoom = rooms.get(PRESENTER_CREDS.room);
       if (pkRoom) {
@@ -742,6 +789,49 @@ const server = http.createServer(async (req, res) => {
     }
 
     sendJson(res, 404, { ok: false, error: 'Unknown session endpoint' });
+    return;
+  }
+
+  const shortCodeMatch = /^\/p\/(\d{6})$/.exec(url.pathname);
+  if (shortCodeMatch) {
+    if (!PRESENTER_CREDS) {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('PRESENTER_KEY not configured');
+      return;
+    }
+    if (req.method === 'HEAD') {
+      res.writeHead(200, { 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    const result = claimPodiumCode(shortCodeMatch[1], { requireLaunchUrl: true });
+    if (!result.ok) {
+      res.writeHead(result.status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(result.error);
+      return;
+    }
+    res.writeHead(302, { Location: result.launchUrl, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    res.end();
+    return;
+  }
+
+  if (url.pathname === '/api/podium/claim' && req.method === 'POST') {
+    if (!PRESENTER_CREDS) {
+      sendJson(res, 503, { ok: false, error: 'PRESENTER_KEY not configured' });
+      return;
+    }
+    let body = {};
+    try { body = await readJsonBody(req); } catch {
+      sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+      return;
+    }
+    const code = String(body.code || '').replace(/\D+/g, '');
+    const result = claimPodiumCode(code, { requireLaunchUrl: false });
+    if (!result.ok) {
+      sendJson(res, result.status, { ok: false, error: result.error });
+      return;
+    }
+    sendJson(res, 200, { ok: true, payload: result.payload, launchUrl: result.launchUrl || '', podId: result.podId, exp: result.exp });
     return;
   }
 

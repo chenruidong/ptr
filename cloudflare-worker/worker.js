@@ -40,14 +40,48 @@ const DEFAULT_AUDIENCE_TTL_SEC = 2 * 60 * 60; // 2 hours
 const MAX_AUDIENCE_TTL_SEC = 4 * 60 * 60; // 4 hours
 const DEFAULT_PODIUM_TTL_SEC = 4 * 60 * 60; // 4 hours
 const MAX_PODIUM_TTL_SEC = 6 * 60 * 60; // 6 hours
+const PODIUM_CLAIM_TTL_SEC = 5 * 60; // 5 minutes to type the 6-digit code
+const MAX_CLAIM_FAILS = 5;
+const CLAIM_LOCKOUT_MS = 60 * 1000;
 const MAX_AUDIENCE_SOCKETS = 250;
 const MAX_MESSAGE_BYTES = 16384;
 const AUDIENCE_RATE_LIMIT_PER_SEC = 35;
+
+const edgeClaimFails = { start: 0, count: 0 };
 
 function randomHex(byteLen) {
   const bytes = new Uint8Array(byteLen);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function randomSixDigits() {
+  const limit = 4294000000;
+  const buf = new Uint32Array(1);
+  while (true) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < limit) return String(buf[0] % 1000000).padStart(6, '0');
+  }
+}
+
+function isEdgeClaimRateLimited() {
+  const now = Date.now();
+  if (now - edgeClaimFails.start >= CLAIM_LOCKOUT_MS) {
+    edgeClaimFails.start = now;
+    edgeClaimFails.count = 0;
+    return false;
+  }
+  return edgeClaimFails.count >= MAX_CLAIM_FAILS;
+}
+
+function noteEdgeClaimFail() {
+  const now = Date.now();
+  if (now - edgeClaimFails.start >= CLAIM_LOCKOUT_MS) {
+    edgeClaimFails.start = now;
+    edgeClaimFails.count = 1;
+  } else {
+    edgeClaimFails.count++;
+  }
 }
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
@@ -306,14 +340,12 @@ export default {
 
       if (url.pathname === '/api/session/podium-link' && request.method === 'POST') {
         const ttlSec = clampTtl(body.ttlSec, DEFAULT_PODIUM_TTL_SEC, 300, MAX_PODIUM_TTL_SEC);
-        const exp = Math.floor(Date.now() / 1000) + ttlSec;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const exp = nowSec + ttlSec;
+        const claimExp = nowSec + PODIUM_CLAIM_TTL_SEC;
         const podId = 'pod_' + randomHex(6);
+        const code = randomSixDigits();
         const podToken = signPodiumDeckToken(presenterKey, podId, exp);
-
-        await pkStub.fetch('https://internal/ctrl/podium-create', {
-          method: 'POST',
-          body: JSON.stringify({ podId, exp })
-        });
 
         const payloadObj = {
           v: 1,
@@ -326,7 +358,15 @@ export default {
         const payload = encodeLivePayload(payloadObj);
         const deckBase = cleanDeckUrl(body.deckUrl);
         const launchUrl = deckBase ? `${deckBase}#live=${payload}` : '';
-        return jsonResponse({ ok: true, podId, exp, payload, launchUrl }, 200, corsHeaders);
+        const shortUrl = `${url.origin}/p/${code}`;
+
+        await pkStub.fetch('https://internal/ctrl/podium-create', {
+          method: 'POST',
+          body: JSON.stringify({ podId, exp, code, claimExp, payload, launchUrl })
+        });
+        edgeClaimFails.count = 0;
+
+        return jsonResponse({ ok: true, code, shortUrl, claimExp, podId, exp, payload, launchUrl }, 200, corsHeaders);
       }
 
       if (url.pathname === '/api/session/end-podium' && request.method === 'POST') {
@@ -340,6 +380,95 @@ export default {
       }
 
       return jsonResponse({ ok: false, error: 'Unknown session endpoint' }, 404, corsHeaders);
+    }
+
+    /* ------------------------------------------------------------------------
+       6-DIGIT SINGLE-USE PODIUM CODE CLAIM (/p/123456 & POST /api/podium/claim)
+       Valid for 5 minutes, single-use, brute-force locked after 5 wrong tries.
+       ------------------------------------------------------------------------ */
+    const shortCodeMatch = /^\/p\/(\d{6})$/.exec(url.pathname);
+    if (shortCodeMatch) {
+      if (!masterCreds) {
+        return new Response('Relay not configured', { status: 503 });
+      }
+      if (request.method === 'HEAD') {
+        // Never consume a single-use code on HEAD pre-checks
+        return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store' } });
+      }
+      if (request.method !== 'GET') {
+        return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
+      }
+      if (isEdgeClaimRateLimited()) {
+        return new Response('Too many attempts. Try again later.', { status: 429, headers: { 'Cache-Control': 'no-store' } });
+      }
+      const code = shortCodeMatch[1];
+      const pkStub = env.ROOMS.get(env.ROOMS.idFromName(masterCreds.room));
+      const claimRes = await pkStub.fetch('https://internal/ctrl/podium-claim', {
+        method: 'POST',
+        body: JSON.stringify({ code, requireLaunchUrl: true })
+      });
+      const claim = await claimRes.json();
+      if (claimRes.status === 429) {
+        noteEdgeClaimFail();
+        return new Response('Too many attempts. Generate a new code on your phone.', { status: 429, headers: { 'Cache-Control': 'no-store' } });
+      }
+      if (!claim.ok) {
+        noteEdgeClaimFail();
+        return new Response(
+          renderClaimErrorPage(claim.error || 'Code expired or already used. Create a new 6-digit code on your phone remote.'),
+          { status: claim.noDeckUrl ? 400 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
+        );
+      }
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: claim.launchUrl,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer'
+        }
+      });
+    }
+
+    if (url.pathname === '/api/podium/claim' && request.method === 'POST') {
+      if (!masterCreds) {
+        return jsonResponse({ ok: false, error: 'Relay not configured' }, 503, corsHeaders);
+      }
+      if (isEdgeClaimRateLimited()) {
+        return jsonResponse({ ok: false, error: 'Too many attempts. Try again later.' }, 429, corsHeaders);
+      }
+      let body = {};
+      try {
+        const text = await request.text();
+        if (text.trim()) body = JSON.parse(text);
+      } catch {
+        return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, corsHeaders);
+      }
+      const code = String(body.code || '').replace(/\D+/g, '');
+      if (!/^\d{6}$/.test(code)) {
+        noteEdgeClaimFail();
+        return jsonResponse({ ok: false, error: 'Enter a 6-digit podium code' }, 400, corsHeaders);
+      }
+      const pkStub = env.ROOMS.get(env.ROOMS.idFromName(masterCreds.room));
+      const claimRes = await pkStub.fetch('https://internal/ctrl/podium-claim', {
+        method: 'POST',
+        body: JSON.stringify({ code, requireLaunchUrl: false })
+      });
+      const claim = await claimRes.json();
+      if (claimRes.status === 429) {
+        noteEdgeClaimFail();
+        return jsonResponse({ ok: false, error: claim.error || 'Too many attempts' }, 429, corsHeaders);
+      }
+      if (!claim.ok) {
+        noteEdgeClaimFail();
+        return jsonResponse({ ok: false, error: claim.error || 'Invalid or expired code' }, 404, corsHeaders);
+      }
+      return jsonResponse({
+        ok: true,
+        payload: claim.payload,
+        launchUrl: claim.launchUrl || '',
+        podId: claim.podId,
+        exp: claim.exp
+      }, 200, corsHeaders);
     }
 
     /* ------------------------------------------------------------------------
@@ -619,8 +748,74 @@ export class SlideRoom {
       const exp = Number(body.exp) || Math.floor((Date.now() + DEFAULT_PODIUM_TTL_SEC * 1000) / 1000);
       podiums[body.podId] = { exp, boundDeckId: null, closed: false };
       await this.ctx.storage.put('podiums', podiums);
+
+      if (body.code && /^\d{6}$/.test(String(body.code))) {
+        const nowMs = Date.now();
+        const claims = (await this.ctx.storage.get('podiumClaims')) || {};
+        for (const [c, info] of Object.entries(claims)) {
+          if (!info || nowMs >= (info.claimExp || 0) * 1000) delete claims[c];
+        }
+        claims[String(body.code)] = {
+          podId: body.podId,
+          payload: body.payload || '',
+          launchUrl: body.launchUrl || '',
+          exp,
+          claimExp: Number(body.claimExp) || Math.floor((nowMs + PODIUM_CLAIM_TTL_SEC * 1000) / 1000)
+        };
+        await this.ctx.storage.put('podiumClaims', claims);
+        await this.ctx.storage.put('claimLock', { failCount: 0, lockedUntil: 0 });
+      }
       await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL_MS);
       return jsonResponse({ ok: true });
+    }
+
+    if (path === '/ctrl/podium-claim') {
+      const nowMs = Date.now();
+      const lock = (await this.ctx.storage.get('claimLock')) || { failCount: 0, lockedUntil: 0 };
+      if (lock.lockedUntil && nowMs < lock.lockedUntil) {
+        return jsonResponse({ ok: false, error: 'Too many failed attempts. Create a new code on your phone.' }, 429);
+      }
+      const code = String(body.code || '');
+      const claims = (await this.ctx.storage.get('podiumClaims')) || {};
+      const entry = /^\d{6}$/.test(code) ? claims[code] : null;
+      const podiums = (await this.ctx.storage.get('podiums')) || {};
+      const pod = entry ? podiums[entry.podId] : null;
+
+      if (!entry || !pod || pod.closed || nowMs >= (entry.claimExp || 0) * 1000 || nowMs >= (entry.exp || 0) * 1000) {
+        if (entry) {
+          delete claims[code];
+          await this.ctx.storage.put('podiumClaims', claims);
+        }
+        const nextFails = (lock.failCount || 0) + 1;
+        if (nextFails >= MAX_CLAIM_FAILS) {
+          // Wipe all unclaimed 6-digit codes on brute-force threshold
+          await this.ctx.storage.delete('podiumClaims');
+          await this.ctx.storage.put('claimLock', { failCount: 0, lockedUntil: nowMs + CLAIM_LOCKOUT_MS });
+          return jsonResponse({ ok: false, error: 'Too many failed attempts. Pending codes cleared; create a new code on your phone.' }, 429);
+        }
+        await this.ctx.storage.put('claimLock', { failCount: nextFails, lockedUntil: 0 });
+        return jsonResponse({ ok: false, error: 'Code expired, invalid, or already used.' }, 404);
+      }
+
+      if (body.requireLaunchUrl && !entry.launchUrl) {
+        return jsonResponse({
+          ok: false,
+          noDeckUrl: true,
+          error: 'No deck URL was saved with this code. Open your deck, press R, and enter this 6-digit code there.'
+        }, 400);
+      }
+
+      // Single-use: burn code immediately on claim
+      delete claims[code];
+      await this.ctx.storage.put('podiumClaims', claims);
+      await this.ctx.storage.put('claimLock', { failCount: 0, lockedUntil: 0 });
+      return jsonResponse({
+        ok: true,
+        podId: entry.podId,
+        payload: entry.payload,
+        launchUrl: entry.launchUrl,
+        exp: entry.exp
+      });
     }
 
     if (path === '/ctrl/podium-close') {
@@ -634,6 +829,15 @@ export class SlideRoom {
         }
       }
       await this.ctx.storage.put('podiums', podiums);
+      const claims = (await this.ctx.storage.get('podiumClaims')) || {};
+      let claimsChanged = false;
+      for (const [c, info] of Object.entries(claims)) {
+        if (!targetPodId || info?.podId === targetPodId) {
+          delete claims[c];
+          claimsChanged = true;
+        }
+      }
+      if (claimsChanged) await this.ctx.storage.put('podiumClaims', claims);
       for (const sock of this.ctx.getWebSockets('deck')) {
         const meta = this.getSocketMeta(sock);
         if (meta.podId && (!targetPodId || meta.podId === targetPodId)) {
@@ -947,6 +1151,33 @@ export class SlideRoom {
 /* ============================================================================
    MINIMAL STATUS PAGE (/)
    ============================================================================ */
+function renderClaimErrorPage(message) {
+  const safeMsg = String(message ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Podium Code</title>
+  <style>
+    body { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8f7f4; color: #14213d; margin: 0; padding: 48px 20px; }
+    .box { max-width: 440px; margin: 0 auto; background: #fff; border: 1px solid #d9d2c7; border-radius: 12px; padding: 24px; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p { color: #4a5568; font-size: 14px; line-height: 1.5; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Podium code unavailable</h1>
+    <p>${safeMsg}</p>
+  </div>
+</body>
+</html>`;
+}
+
 function renderStatusPage() {
   return `<!DOCTYPE html>
 <html lang="en">

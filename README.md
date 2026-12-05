@@ -126,7 +126,7 @@ To publish a presentation publicly on GitHub Pages so anyone can read it and use
      node export.mjs --presenter-bookmark https://<you>.github.io/<repo>/
      ```
      The `#live=...` fragment carries only derived room credentials (never `PRESENTER_KEY`), is never sent to GitHub servers, and is immediately stripped from the address bar on load.
-   - **Unfamiliar podium PC (1-time revocable link):** In your phone remote app, tap **Audience → 1-Time Podium Link**. Open or paste the link (`#live=...`) on the podium browser (or press `R` and paste it). It binds to that single tab, never exposes your `PRESENTER_KEY`, and can be revoked immediately via **Audience → End Podium Session**.
+   - **Unfamiliar podium PC (6-digit 1-time podium link):** In your phone remote app, tap **Audience → 1-Time Podium Link** to generate a single-use 6-digit code and short URL (`https://<worker>/p/123456`, valid 5 minutes, locked out after 5 failed attempts). Type that short URL in the podium browser (or press `R` on the deck and enter it). It redirects into Presenter Mode bound to that single tab, never exposes your `PRESENTER_KEY`, and can be revoked immediately via **Audience → End Podium Session**.
 
 3. **Control the audience QR from your phone remote (`Audience` menu):**
    - **Start Audience QR:** Opens an ephemeral, HMAC-signed audience room on the Worker and displays the short `/j#r=...&t=...&e=...` QR code on the projector. Until started, no audience room exists and no QR code is shown.

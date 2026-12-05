@@ -324,6 +324,62 @@ test('Worker 1-time podium link binds to 1 browser tab and revokes cleanly on en
   assert.equal(afterEnd.webSocket.closeCode, 4000);
 });
 
+test('Worker 6-digit podium code: /p/XXXXXX single-use redirect, HEAD safe, /api/podium/claim, and 5-try brute-force lockout', async () => {
+  const { env } = createMockEnv(TEST_KEY);
+
+  // 1. Mint 6-digit podium link with deckUrl
+  const podRes = await worker.fetch(apiReq('/api/session/podium-link', {
+    body: { deckUrl: 'https://example.github.io/my-talk/' }
+  }), env);
+  assert.equal(podRes.status, 200);
+  const podData = await podRes.json();
+  assert.match(podData.code, /^\d{6}$/);
+  assert.equal(podData.shortUrl, `https://relay.example.com/p/${podData.code}`);
+
+  // 2. HEAD must not consume the code
+  const headRes = await worker.fetch(new Request(podData.shortUrl, { method: 'HEAD' }), env);
+  assert.equal(headRes.status, 200);
+
+  // 3. First GET /p/XXXXXX redirects 302 to deckUrl#live=...
+  const get1 = await worker.fetch(new Request(podData.shortUrl, { method: 'GET' }), env);
+  assert.equal(get1.status, 302);
+  assert.equal(get1.headers.get('Location'), podData.launchUrl);
+  assert.equal(get1.headers.get('Referrer-Policy'), 'no-referrer');
+
+  // 4. Second GET /p/XXXXXX is rejected (single-use burned)
+  const get2 = await worker.fetch(new Request(podData.shortUrl, { method: 'GET' }), env);
+  assert.equal(get2.status, 404);
+
+  // 5. Claim via POST /api/podium/claim
+  const podRes2 = await worker.fetch(apiReq('/api/session/podium-link', { body: {} }), env);
+  const podData2 = await podRes2.json();
+  const claimRes = await worker.fetch(new Request('https://relay.example.com/api/podium/claim', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: podData2.code })
+  }), env);
+  assert.equal(claimRes.status, 200);
+  const claimed = await claimRes.json();
+  assert.equal(claimed.ok, true);
+  assert.equal(claimed.payload, podData2.payload);
+
+  // 6. Brute-force guard: 5 wrong guesses wipe pending codes and return 429
+  const podRes3 = await worker.fetch(apiReq('/api/session/podium-link', {
+    body: { deckUrl: 'https://example.github.io/my-talk/' }
+  }), env);
+  const podData3 = await podRes3.json();
+  const wrongCode = podData3.code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 4; i++) {
+    const r = await worker.fetch(new Request(`https://relay.example.com/p/${wrongCode}`), env);
+    assert.equal(r.status, 404);
+  }
+  const fifth = await worker.fetch(new Request(`https://relay.example.com/p/${wrongCode}`), env);
+  assert.equal(fifth.status, 429);
+  // Even the real code is now locked/wiped until presenter mints a fresh one
+  const realAfterLock = await worker.fetch(new Request(podData3.shortUrl), env);
+  assert.equal(realAfterLock.status, 429);
+});
+
 /* ============================================================================
    4. LIVE NODE server.mjs INTEGRATION TEST (REAL TCP + REAL WEBSOCKETS)
    ============================================================================ */

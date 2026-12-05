@@ -1216,6 +1216,7 @@
       let audienceSession = null;
       let podiumList = [];
       let lastPodiumUrl = '';
+      let lastPodiumCode = '';
       let sessionDialog = null;
 
       function getSessionRelayUrl() {
@@ -1421,12 +1422,16 @@
               <button type="button" data-sr-sess="newPodium" class="sr-dark-btn primary" style="font-size:12.5px;padding:10px 8px"${sessionBusy ? ' disabled' : ''}>1-Time Podium Link</button>
               <button type="button" data-sr-sess="copyBookmark" class="sr-dark-btn secondary" style="font-size:12.5px;padding:10px 8px">Laptop Bookmark</button>
             </div>
-            ${lastPodiumUrl ? `
-              <div style="display:flex;flex-direction:column;gap:6px;background:#020617;border:1px solid #334155;border-radius:10px;padding:9px">
-                <div style="font-size:10.5px;font-weight:700;color:#93c5fd">One-time podium link (bound to 1 tab, revocable):</div>
-                <input type="text" readonly class="sr-dark-input" style="font-size:11px;padding:7px 8px" value="${esc(lastPodiumUrl)}" />
+            ${(lastPodiumCode || lastPodiumUrl) ? `
+              <div style="display:flex;flex-direction:column;gap:7px;background:#020617;border:1px solid #334155;border-radius:10px;padding:10px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                  <span style="font-size:10.5px;font-weight:700;color:#93c5fd">6-digit podium code</span>
+                  <span style="font-size:10px;color:#94a3b8">Single-use · 5 min</span>
+                </div>
+                ${lastPodiumCode ? `<div style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:26px;font-weight:800;letter-spacing:.16em;text-align:center;color:#f8fafc;padding:4px 0">${esc(lastPodiumCode.slice(0, 3) + ' ' + lastPodiumCode.slice(3))}</div>` : ''}
+                ${lastPodiumUrl ? `<input type="text" readonly class="sr-dark-input" style="font-size:11.5px;padding:7px 8px;text-align:center" value="${esc(lastPodiumUrl)}" />` : ''}
                 <div style="display:flex;gap:6px">
-                  <button type="button" data-sr-sess="copyPodium" class="sr-dark-btn secondary" style="flex:1;padding:8px 10px;font-size:12px">Copy</button>
+                  <button type="button" data-sr-sess="copyPodium" class="sr-dark-btn secondary" style="flex:1;padding:8px 10px;font-size:12px">Copy Link</button>
                   ${typeof navigator.share === 'function' ? `<button type="button" data-sr-sess="sharePodium" class="sr-dark-btn primary" style="flex:1;padding:8px 10px;font-size:12px">Share</button>` : ''}
                 </div>
               </div>
@@ -1526,11 +1531,14 @@
           renderSessionDialogBody();
           try {
             const data = await callSessionApi('/api/session/podium-link', { deckUrl });
-            lastPodiumUrl = data.launchUrl || ('#live=' + data.payload);
+            lastPodiumCode = data.code || '';
+            lastPodiumUrl = data.shortUrl || data.launchUrl || ('#live=' + data.payload);
             navigator.clipboard?.writeText(lastPodiumUrl).catch(() => {});
-            sessionMsg = data.launchUrl
-              ? '1-time podium link created & copied! Open it on the podium browser.'
-              : '1-time podium token created & copied! Paste it in the presentation Remote modal (R).';
+            sessionMsg = data.shortUrl && data.launchUrl
+              ? `Type ${data.shortUrl.replace(/^https?:\/\//, '')} on the podium browser (valid 5 min).`
+              : (data.code
+                ? `Press R on the podium deck and enter code ${data.code} (valid 5 min).`
+                : '1-time podium link created & copied!');
             await refreshSessionStatus();
           } catch (err) {
             sessionErr = err.message || 'Could not create podium link';
@@ -1585,6 +1593,7 @@
           try {
             await callSessionApi('/api/session/end-podium', {});
             lastPodiumUrl = '';
+            lastPodiumCode = '';
             sessionMsg = 'All 1-time podium links revoked and disconnected.';
             await refreshSessionStatus();
           } catch (err) {
@@ -3131,13 +3140,48 @@
         </div>`;
       modalEl.addEventListener('click', e => { if (e.target === modalEl) closeModal(); });
       modalEl.querySelector('[data-sr-m="close"]').onclick = closeModal;
-      modalEl.querySelector('[data-sr-m="connect"]').onclick = () => {
+      modalEl.querySelector('[data-sr-m="connect"]').onclick = async () => {
         const rawRelay = modalEl.querySelector('[data-sr-m="relay"]').value.trim();
         const rawBackup = modalEl.querySelector('[data-sr-m="backup"]').value.trim();
         if (applyLiveLink(rawRelay) || applyLiveLink(rawBackup)) {
           closeModal();
           openModal();
           return;
+        }
+        // Support 6-digit podium short URL (https://.../p/123456) or relay URL + 6-digit code
+        let claimOrigin = '', claimCode = '';
+        for (const candidate of [rawRelay, rawBackup]) {
+          const withProto = /^[a-z0-9.-]+\.[a-z]{2,}\/p\/\d{6}$/i.test(candidate) ? ('https://' + candidate) : candidate;
+          const m = /^(https?:\/\/[^/\s]+)\/p\/(\d{6})$/i.exec(withProto);
+          if (m) { claimOrigin = m[1]; claimCode = m[2]; break; }
+        }
+        if (!claimCode) {
+          const digitsA = rawRelay.replace(/\s+/g, '');
+          const digitsB = rawBackup.replace(/\s+/g, '');
+          if (/^\d{6}$/.test(digitsA) && isHttpUrl(rawBackup)) { claimCode = digitsA; claimOrigin = rawBackup.replace(/\/+$/, ''); }
+          else if (/^\d{6}$/.test(digitsB) && isHttpUrl(rawRelay)) { claimCode = digitsB; claimOrigin = rawRelay.replace(/\/+$/, ''); }
+        }
+        if (claimOrigin && claimCode) {
+          const statusEl = modalEl?.querySelector('[data-sr-m="status"]');
+          if (statusEl) statusEl.innerHTML = '<span style="color:#5b6472">Claiming 6-digit code…</span>';
+          try {
+            const res = await fetch(claimOrigin + '/api/podium/claim', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code: claimCode }),
+              cache: 'no-store'
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok || !data.payload) throw new Error(data.error || 'Invalid or expired code');
+            if (applyLiveLink(data.payload)) {
+              closeModal();
+              openModal();
+              return;
+            }
+          } catch (err) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#b34712">${esc(err.message || 'Could not claim code')}</span>`;
+            return;
+          }
         }
         liveSession = null;
         safeRemove('sessionStorage', 'sr_live_session');
