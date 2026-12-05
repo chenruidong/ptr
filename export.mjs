@@ -60,7 +60,8 @@ Options:
   --primary <url>        Override PRIMARY_RELAY from .env
   --backup <url>         Override BACKUP_RELAY from .env
   --key <secret>         Override PRESENTER_KEY from .env
-  --public, --no-key     Public GitHub Pages build: strip all relays/keys & gate audience QR behind phone remote
+  --public, --no-key     Public GitHub Pages build: zero auto-connect, no keys/Tailnet, 6-digit Cloudflare podium connect
+  --offline-only         With --public: omit claimRelay too (100% zero Worker URL in HTML)
   -h, --help             Show this help`);
 }
 
@@ -72,6 +73,7 @@ function parseArgs(argv) {
     backup: null,
     key: null,
     publicMode: false,
+    offlineOnly: false,
     presenterBookmark: null,
     setupLink: false,
     genKey: false,
@@ -85,6 +87,7 @@ function parseArgs(argv) {
     else if (a === '--backup') { opts.backup = argv[++i] || ''; }
     else if (a === '--key') { opts.key = argv[++i] || ''; }
     else if (a === '--public' || a === '--no-key') { opts.publicMode = true; }
+    else if (a === '--offline-only' || a === '--no-claim-relay') { opts.offlineOnly = true; }
     else if (a === '--presenter-bookmark') { opts.presenterBookmark = argv[++i] || ''; }
     else if (a === '--setup-link') { opts.setupLink = true; }
     else if (a === '--gen-key') { opts.genKey = true; }
@@ -189,20 +192,31 @@ function upgradeEmbeddedAudienceForPublic(html) {
   return { html: out, upgraded };
 }
 
-function assertNoPublicLeaks(html, { primaryRelay, backupRelay, presenterKey }) {
+function assertNoPublicLeaks(html, { primaryRelay, backupRelay, presenterKey, allowedClaimRelay }) {
   const leaks = [];
+  const derived = deriveKeyCredentials(presenterKey);
   if (presenterKey && html.includes(presenterKey)) leaks.push('PRESENTER_KEY');
+  if (derived?.room && html.includes(derived.room)) leaks.push(`derived room (${derived.room})`);
+  if (derived?.token && html.includes(derived.token)) leaks.push('derived token');
   if (primaryRelay && html.includes(primaryRelay)) leaks.push(`PRIMARY_RELAY (${primaryRelay})`);
-  if (backupRelay && html.includes(backupRelay)) leaks.push(`BACKUP_RELAY (${backupRelay})`);
-  const workerMatches = html.match(/https?:\/\/[a-z0-9.-]+\.workers\.dev/gi) || [];
+
+  // Verify no Worker URL appears anywhere outside SLIDE_REMOTE_DEFAULTS.claimRelay
+  const htmlWithoutDefaults = html.replace(/window\.SLIDE_REMOTE_DEFAULTS\s*=\s*[^\n]*;/, '');
+  if (backupRelay && htmlWithoutDefaults.includes(backupRelay)) {
+    leaks.push(`BACKUP_RELAY outside claimRelay (${backupRelay})`);
+  }
+  const workerMatches = htmlWithoutDefaults.match(/https?:\/\/[a-z0-9.-]+\.workers\.dev/gi) || [];
   const realWorkers = workerMatches.filter(u => !/slides-remote\.you\.workers\.dev/i.test(u));
   if (realWorkers.length > 0) {
     leaks.push(`Cloudflare Worker URL (${Array.from(new Set(realWorkers)).join(', ')})`);
   }
+  if (!allowedClaimRelay && backupRelay && html.includes(backupRelay)) {
+    leaks.push(`BACKUP_RELAY (${backupRelay})`);
+  }
   return leaks;
 }
 
-function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, persistentCreds, { publicMode, presenterKey }) {
+function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, persistentCreds, { publicMode, offlineOnly, presenterKey }) {
   let html = fs.readFileSync(deckPath, 'utf8');
   const hasExternalTag = REMOTE_TAG_RE.test(html);
   const hasInlinedBlock = !hasExternalTag && INLINED_REMOTE_RE.test(html);
@@ -211,8 +225,10 @@ function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, p
   }
 
   const defaults = {};
+  const allowedClaimRelay = (publicMode && !offlineOnly && backupRelay) ? backupRelay : '';
   if (publicMode) {
     defaults.publicMode = true;
+    if (allowedClaimRelay) defaults.claimRelay = allowedClaimRelay;
   } else {
     if (primaryRelay) defaults.relayBase = primaryRelay;
     if (backupRelay) defaults.backupRelay = backupRelay;
@@ -236,7 +252,7 @@ function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, p
     const res = upgradeEmbeddedAudienceForPublic(outputHtml);
     outputHtml = res.html;
     audienceUpgraded = res.upgraded;
-    const leaks = assertNoPublicLeaks(outputHtml, { primaryRelay, backupRelay, presenterKey });
+    const leaks = assertNoPublicLeaks(outputHtml, { primaryRelay, backupRelay, presenterKey, allowedClaimRelay });
     if (leaks.length > 0) {
       throw new Error(`Refusing to write public export — detected private URL/secret leak(s): ${leaks.join('; ')}`);
     }
@@ -247,7 +263,7 @@ function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, p
 
   const kb = (Buffer.byteLength(outputHtml, 'utf8') / 1024).toFixed(1);
   const note = publicMode
-    ? ` [public GitHub Pages safe${audienceUpgraded ? ', audience phone-gated' : ''}]`
+    ? ` [public GitHub Pages safe${allowedClaimRelay ? ', 6-digit Cloudflare claim' : ', offline-only'}${audienceUpgraded ? ', audience phone-gated' : ''}]`
     : '';
   console.log(`${hasInlinedBlock ? 'Upgraded' : 'Exported'} ${path.relative(__dirname, outPath)} (${kb} KB)${note}`);
 }
@@ -335,6 +351,7 @@ if (args.deck) {
     : path.join(DIST_DIR, `${baseName}.${args.publicMode ? 'public' : 'standalone'}.html`);
   exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, persistentCreds, {
     publicMode: args.publicMode,
+    offlineOnly: args.offlineOnly,
     presenterKey
   });
 } else {
@@ -358,13 +375,17 @@ if (args.deck) {
       primaryRelay,
       backupRelay,
       persistentCreds,
-      { publicMode: args.publicMode, presenterKey }
+      { publicMode: args.publicMode, offlineOnly: args.offlineOnly, presenterKey }
     );
   }
 }
 
 if (args.publicMode) {
-  console.log('Public export complete: zero relay URLs, zero presenter credentials, audience QR phone-gated.');
+  console.log(
+    args.offlineOnly
+      ? 'Public export complete (offline-only): zero relay URLs, zero presenter credentials, audience QR phone-gated.'
+      : `Public export complete: zero auto-connect, zero presenter credentials, 6-digit podium claim via ${backupRelay || '(manual)'}, audience QR phone-gated.`
+  );
 } else {
   console.log(
     `Relays baked in: primary=${primaryRelay || '(none)'}, backup=${backupRelay || '(none)'}, ` +

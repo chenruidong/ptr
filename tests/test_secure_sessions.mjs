@@ -501,7 +501,7 @@ test('Live server.mjs strict mode: end-to-end Start / Vote / Lock / End Audience
 /* ============================================================================
    5. export.mjs --public, --presenter-bookmark, AND remote.js UI SAFETY CHECKS
    ============================================================================ */
-test('export.mjs --public strips relays/keys and --presenter-bookmark generates valid #live= URL', () => {
+test('export.mjs --public sets claimRelay only (no keys/Tailnet) and --offline-only strips Worker URL too', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-pub-test-'));
   try {
     const outFile = path.join(tmpDir, 'starter.public.html');
@@ -516,10 +516,26 @@ test('export.mjs --public strips relays/keys and --presenter-bookmark generates 
     ]);
     const html = fs.readFileSync(outFile, 'utf8');
     assert.ok(html.includes('"publicMode":true'));
+    assert.ok(html.includes('"claimRelay":"https://my-secret.example.workers.dev"'));
+    assert.ok(!html.includes('"relayBase"'));
     assert.ok(!html.includes('mybox.tailnet.ts.net'));
-    assert.ok(!html.includes('my-secret.example.workers.dev'));
     assert.ok(!html.includes(TEST_KEY));
     assert.ok(!html.includes(TEST_CREDS.room));
+    assert.ok(!html.includes(TEST_CREDS.token));
+
+    const offlineFile = path.join(tmpDir, 'starter.offline.html');
+    execFileSync(process.execPath, [
+      path.join(ROOT, 'export.mjs'),
+      path.join(ROOT, 'decks/starter.html'),
+      '--public', '--offline-only',
+      '--primary', 'https://mybox.tailnet.ts.net:10000',
+      '--backup', 'https://my-secret.example.workers.dev',
+      '--key', TEST_KEY,
+      '-o', offlineFile
+    ]);
+    const offlineHtml = fs.readFileSync(offlineFile, 'utf8');
+    assert.ok(offlineHtml.includes('"publicMode":true'));
+    assert.ok(!offlineHtml.includes('my-secret.example.workers.dev'));
 
     const bmOut = execFileSync(process.execPath, [
       path.join(ROOT, 'export.mjs'),
@@ -540,7 +556,7 @@ test('export.mjs --public strips relays/keys and --presenter-bookmark generates 
   }
 });
 
-test('remote.js parses cleanly and keeps Lock/End inside the Session menu dialog', () => {
+test('remote.js parses cleanly, uses 6-digit PIN modal in publicMode, and keeps Lock/End in Session menu', () => {
   const src = fs.readFileSync(path.join(ROOT, 'remote.js'), 'utf8');
   // Verify syntactically valid JS
   new vm.Script(src);
@@ -555,4 +571,6 @@ test('remote.js parses cleanly and keeps Lock/End inside the Session menu dialog
   assert.ok(src.includes('Tap again to confirm End Audience'));
   assert.ok(src.includes('data-sr-sess="newPodium"'));
   assert.ok(src.includes('data-sr-sess="copyBookmark"'));
+  assert.ok(src.includes('data-sr-m="pin"'));
+  assert.ok(src.includes('function openPublicModal()'));
 });

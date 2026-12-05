@@ -1413,35 +1413,34 @@
           </div>
 
           <div class="sr-menu-section">
-            <div class="sr-field-label" style="margin:0">Podium Browser (GitHub Pages)</div>
-            <div>
-              <label class="sr-field-label" for="srSessDeckUrl" style="font-size:10px">Public GitHub Pages Deck URL</label>
-              <input id="srSessDeckUrl" type="url" class="sr-dark-input" value="${esc(currentDeckUrl)}" placeholder="https://you.github.io/talk/" autocomplete="off" spellcheck="false" />
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-              <button type="button" data-sr-sess="newPodium" class="sr-dark-btn primary" style="font-size:12.5px;padding:10px 8px"${sessionBusy ? ' disabled' : ''}>1-Time Podium Link</button>
-              <button type="button" data-sr-sess="copyBookmark" class="sr-dark-btn secondary" style="font-size:12.5px;padding:10px 8px">Laptop Bookmark</button>
-            </div>
-            ${(lastPodiumCode || lastPodiumUrl) ? `
-              <div style="display:flex;flex-direction:column;gap:7px;background:#020617;border:1px solid #334155;border-radius:10px;padding:10px">
+            <div class="sr-field-label" style="margin:0">Podium Computer</div>
+            <button type="button" data-sr-sess="newPodium" class="sr-dark-btn primary"${sessionBusy ? ' disabled' : ''}>Create 6-Digit Podium Code</button>
+            ${lastPodiumCode ? `
+              <div style="display:flex;flex-direction:column;gap:5px;background:#020617;border:1px solid #334155;border-radius:10px;padding:11px">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
                   <span style="font-size:10.5px;font-weight:700;color:#93c5fd">6-digit podium code</span>
                   <span style="font-size:10px;color:#94a3b8">Single-use · 5 min</span>
                 </div>
-                ${lastPodiumCode ? `<div style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:26px;font-weight:800;letter-spacing:.16em;text-align:center;color:#f8fafc;padding:4px 0">${esc(lastPodiumCode.slice(0, 3) + ' ' + lastPodiumCode.slice(3))}</div>` : ''}
-                ${lastPodiumUrl ? `<input type="text" readonly class="sr-dark-input" style="font-size:11.5px;padding:7px 8px;text-align:center" value="${esc(lastPodiumUrl)}" />` : ''}
-                <div style="display:flex;gap:6px">
-                  <button type="button" data-sr-sess="copyPodium" class="sr-dark-btn secondary" style="flex:1;padding:8px 10px;font-size:12px">Copy Link</button>
-                  ${typeof navigator.share === 'function' ? `<button type="button" data-sr-sess="sharePodium" class="sr-dark-btn primary" style="flex:1;padding:8px 10px;font-size:12px">Share</button>` : ''}
-                </div>
+                <div style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:30px;font-weight:800;letter-spacing:.18em;text-align:center;color:#f8fafc;padding:4px 0">${esc(lastPodiumCode.slice(0, 3) + ' ' + lastPodiumCode.slice(3))}</div>
+                <div style="font-size:11.5px;color:#94a3b8;text-align:center">Press <strong>R</strong> on the podium computer and type these 6 digits.</div>
               </div>
             ` : ''}
             ${activePods > 0 ? `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:#94a3b8">
-                <span>${activePods} active 1-time podium link${activePods === 1 ? '' : 's'}</span>
+                <span>${activePods} active podium session${activePods === 1 ? '' : 's'}</span>
               </div>
-              <button type="button" data-sr-sess="endPodium" class="sr-dark-btn danger"${sessionBusy ? ' disabled' : ''}>${confirmEndPod ? 'Tap again to revoke Podium Link(s)' : 'End Podium Session'}</button>
+              <button type="button" data-sr-sess="endPodium" class="sr-dark-btn danger"${sessionBusy ? ' disabled' : ''}>${confirmEndPod ? 'Tap again to revoke Podium Session' : 'End Podium Session'}</button>
             ` : ''}
+            <details style="font-size:12px;color:#94a3b8;border-top:1px solid #334155;padding-top:8px">
+              <summary style="cursor:pointer;font-weight:700;color:#cbd5e1">Own Laptop Bookmark (optional)</summary>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+                <div>
+                  <label class="sr-field-label" for="srSessDeckUrl" style="font-size:10px">Public Deck URL</label>
+                  <input id="srSessDeckUrl" type="url" class="sr-dark-input" value="${esc(currentDeckUrl)}" placeholder="https://you.github.io/talk/" autocomplete="off" spellcheck="false" />
+                </div>
+                <button type="button" data-sr-sess="copyBookmark" class="sr-dark-btn secondary" style="font-size:12px;padding:9px 10px">Copy Private Laptop Bookmark</button>
+              </div>
+            </details>
           </div>
 
           ${sessionMsg ? `<div style="font-size:12px;color:#86efac;padding:2px 2px">${esc(sessionMsg)}</div>` : ''}
@@ -1533,12 +1532,9 @@
             const data = await callSessionApi('/api/session/podium-link', { deckUrl });
             lastPodiumCode = data.code || '';
             lastPodiumUrl = data.shortUrl || data.launchUrl || ('#live=' + data.payload);
-            navigator.clipboard?.writeText(lastPodiumUrl).catch(() => {});
-            sessionMsg = data.shortUrl && data.launchUrl
-              ? `Type ${data.shortUrl.replace(/^https?:\/\//, '')} on the podium browser (valid 5 min).`
-              : (data.code
-                ? `Press R on the podium deck and enter code ${data.code} (valid 5 min).`
-                : '1-time podium link created & copied!');
+            sessionMsg = data.code
+              ? `Code ${data.code.slice(0, 3)} ${data.code.slice(3)} ready (valid 5 min). Press R on the podium computer.`
+              : '1-time podium code ready!';
             await refreshSessionStatus();
           } catch (err) {
             sessionErr = err.message || 'Could not create podium link';
@@ -2300,6 +2296,7 @@
     const isHttpUrl = (u) => Boolean(u && /^https?:\/\//i.test(u));
     const defaults = global.SLIDE_REMOTE_DEFAULTS || {};
     const isPublicMode = Boolean(defaults.publicMode || opts.autoConnect === false);
+    const claimRelay = normalizeRelayUrl(opts.claimRelay || defaults.claimRelay || '');
 
     // Bootstrap private presenter/podium session from #live=<base64url> without leaking to GitHub or URL bar
     function consumeHashLiveSession() {
@@ -3092,8 +3089,168 @@
       sync();
     }
 
+    function disconnectLiveSession() {
+      clearTimeout(reconnectTimer);
+      clearTimeout(connectTimer);
+      if (ws) {
+        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+        try { ws.close(1000, 'Disconnected by presenter'); } catch {}
+        ws = null;
+      }
+      remoteCount = 0;
+      liveSession = null;
+      safeRemove('sessionStorage', 'sr_live_session');
+      relayBase = '';
+      backupRelay = '';
+      resolveCredentials();
+      emitAudienceSession(null);
+      emitStatus('local');
+    }
+
+    function openPublicModal() {
+      const connected = Boolean(getActiveBase());
+      modalEl = document.createElement('div');
+      modalEl.className = 'sr-modal-bg';
+      if (connected) {
+        modalEl.innerHTML = `
+          <div class="sr-modal" style="max-width:400px">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2ddd3;padding-bottom:10px;margin-bottom:14px">
+              <div>
+                <div style="font-size:16px;font-weight:800">Presenter Remote</div>
+                <div style="font-size:12px;color:#5b6472;margin-top:2px">${podId ? '1-time podium session (bound to this tab)' : 'Private laptop bookmark active'}</div>
+              </div>
+              <button data-sr-m="close" class="sr-btn" style="background:#f1f5f9;color:#14213d">Esc</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center;padding:8px 0">
+              <div style="font-size:28px;line-height:1">${podId ? '🔒' : '🔑'}</div>
+              <div data-sr-m="status" style="font-size:13px;color:#14213d"></div>
+              <div style="font-size:12px;color:#5b6472;line-height:1.45">Control slides and start/lock/end the audience QR from your phone remote.</div>
+              <div style="display:flex;gap:8px;width:100%;margin-top:4px">
+                <button data-sr-m="sim" class="sr-btn" style="flex:1;background:#f1f5f9;color:#14213d">📱 Simulator</button>
+                <button data-sr-m="disconnect" class="sr-btn" style="flex:1;background:#fee2e2;color:#991b1b">Disconnect</button>
+              </div>
+            </div>
+          </div>`;
+        modalEl.addEventListener('click', e => { if (e.target === modalEl) closeModal(); });
+        modalEl.querySelector('[data-sr-m="close"]').onclick = closeModal;
+        modalEl.querySelector('[data-sr-m="sim"]').onclick = () => { closeModal(); openSimulator(); };
+        modalEl.querySelector('[data-sr-m="disconnect"]').onclick = () => {
+          disconnectLiveSession();
+          closeModal();
+          openModal();
+        };
+      } else {
+        modalEl.innerHTML = `
+          <div class="sr-modal" style="max-width:390px">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2ddd3;padding-bottom:10px;margin-bottom:14px">
+              <div>
+                <div style="font-size:16px;font-weight:800">Presenter Remote</div>
+                <div style="font-size:12px;color:#5b6472;margin-top:2px">Enter the 6-digit code from your phone remote.</div>
+              </div>
+              <button data-sr-m="close" class="sr-btn" style="background:#f1f5f9;color:#14213d">Esc</button>
+            </div>
+            <form data-sr-m="pinForm" style="display:flex;flex-direction:column;gap:11px">
+              ${claimRelay ? '' : `
+                <div>
+                  <div style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:4px">Cloudflare Worker URL</div>
+                  <input data-sr-m="claimUrl" type="url" value="" placeholder="https://slides-remote.you.workers.dev" />
+                </div>
+              `}
+              <div>
+                <input data-sr-m="pin" type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" aria-label="6-digit podium code" style="text-align:center;font-size:28px;font-weight:800;letter-spacing:.22em;padding:12px 10px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;color:#14213d" />
+              </div>
+              <button type="submit" data-sr-m="claimBtn" class="sr-btn" style="background:#1d5ca8;color:#fff;padding:11px 14px;font-size:14px;border-radius:10px">Connect</button>
+              <div data-sr-m="status" style="font-size:12px;text-align:center;min-height:18px;color:#5b6472"></div>
+            </form>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #ece8e1;padding-top:10px;margin-top:6px">
+              <button type="button" data-sr-m="sim" class="sr-btn" style="background:#f1f5f9;color:#475569;font-size:11.5px">📱 Test Phone Simulator</button>
+              <details style="font-size:11.5px;color:#5b6472;text-align:right">
+                <summary style="cursor:pointer;font-weight:600">Advanced</summary>
+                <div style="display:flex;gap:6px;margin-top:8px;text-align:left">
+                  <input data-sr-m="advLink" placeholder="Paste #live=... bookmark" style="font-size:11px;padding:6px 8px" />
+                  <button type="button" data-sr-m="advApply" class="sr-btn" style="background:#14213d;color:#fff;white-space:nowrap;font-size:11px">Use</button>
+                </div>
+              </details>
+            </div>
+          </div>`;
+        modalEl.addEventListener('click', e => { if (e.target === modalEl) closeModal(); });
+        modalEl.querySelector('[data-sr-m="close"]').onclick = closeModal;
+        modalEl.querySelector('[data-sr-m="sim"]').onclick = () => { closeModal(); openSimulator(); };
+
+        const pinInput = modalEl.querySelector('[data-sr-m="pin"]');
+        const statusEl = modalEl.querySelector('[data-sr-m="status"]');
+        const submitBtn = modalEl.querySelector('[data-sr-m="claimBtn"]');
+
+        pinInput?.addEventListener('input', () => {
+          const digits = pinInput.value.replace(/\D+/g, '').slice(0, 6);
+          pinInput.value = digits.length > 3 ? (digits.slice(0, 3) + ' ' + digits.slice(3)) : digits;
+        });
+
+        modalEl.querySelector('[data-sr-m="pinForm"]').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const digits = (pinInput?.value || '').replace(/\D+/g, '');
+          const targetRelay = claimRelay || normalizeRelayUrl(modalEl.querySelector('[data-sr-m="claimUrl"]')?.value || '');
+          if (!targetRelay) {
+            if (statusEl) statusEl.innerHTML = '<span style="color:#b34712">Enter your Cloudflare Worker URL first.</span>';
+            return;
+          }
+          if (!/^\d{6}$/.test(digits)) {
+            if (statusEl) statusEl.innerHTML = '<span style="color:#b34712">Enter all 6 digits from your phone remote.</span>';
+            pinInput?.focus();
+            return;
+          }
+          submitBtn.disabled = true;
+          if (statusEl) statusEl.innerHTML = '<span style="color:#5b6472">Connecting…</span>';
+          try {
+            const res = await fetch(targetRelay + '/api/podium/claim', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code: digits }),
+              cache: 'no-store'
+            });
+            let data = {};
+            try { data = await res.json(); } catch {}
+            if (!res.ok || !data.ok || !data.payload) {
+              throw new Error(data.error || 'Invalid or expired code');
+            }
+            if (applyLiveLink(data.payload)) {
+              if (statusEl) statusEl.innerHTML = '<span style="color:#15803d;font-weight:700">✓ Connected!</span>';
+              setTimeout(() => closeModal(), 650);
+              return;
+            }
+            throw new Error('Could not apply podium session');
+          } catch (err) {
+            submitBtn.disabled = false;
+            if (statusEl) statusEl.innerHTML = `<span style="color:#b34712">${esc(err.message || 'Invalid or expired code')}</span>`;
+            pinInput?.select?.();
+          }
+        });
+
+        modalEl.querySelector('[data-sr-m="advApply"]')?.addEventListener('click', () => {
+          const raw = modalEl.querySelector('[data-sr-m="advLink"]')?.value.trim() || '';
+          if (applyLiveLink(raw)) {
+            closeModal();
+            openModal();
+          } else if (statusEl) {
+            statusEl.innerHTML = '<span style="color:#b34712">Invalid bookmark link.</span>';
+          }
+        });
+      }
+
+      document.body.appendChild(modalEl);
+      if (!connected) {
+        setTimeout(() => modalEl?.querySelector('[data-sr-m="pin"]')?.focus?.(), 20);
+      } else {
+        const initStatus = ws && ws.readyState === WebSocket.OPEN
+          ? 'connected'
+          : (ws && ws.readyState === WebSocket.CONNECTING ? 'connecting' : 'offline');
+        updateModalStatus(initStatus);
+      }
+    }
+
     function openModal() {
       if (modalEl) { closeModal(); return; }
+      if (isPublicMode) { openPublicModal(); return; }
       const link = getPairingUrl();
       modalEl = document.createElement('div');
       modalEl.className = 'sr-modal-bg';
@@ -3236,8 +3393,10 @@
     function refreshModal() {
       if (!modalEl) return;
       const link = getPairingUrl();
-      modalEl.querySelector('[data-sr-m="link"]').value = link;
-      modalEl.querySelector('[data-sr-m="qr"]').innerHTML = renderModalLeftBox(link);
+      const linkEl = modalEl.querySelector('[data-sr-m="link"]');
+      if (linkEl) linkEl.value = link;
+      const qrEl = modalEl.querySelector('[data-sr-m="qr"]');
+      if (qrEl) qrEl.innerHTML = renderModalLeftBox(link);
     }
 
     function closeModal() {
@@ -3246,6 +3405,10 @@
 
     if (bindKeyR) {
       document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modalEl) {
+          closeModal();
+          return;
+        }
         if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
         if (e.key === 'r' || e.key === 'R') openModal();
         else if (e.key === 'Escape') {

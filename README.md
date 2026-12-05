@@ -114,19 +114,15 @@ Cloudflare prints a permanent HTTPS/WSS URL such as `https://slides-remote.<your
 
 To publish a presentation publicly on GitHub Pages so anyone can read it and use local interactive demos **without ever exposing or contacting your Cloudflare Worker**:
 
-1. **Export a zero-relay public HTML file:**
+1. **Export a public HTML file:**
    ```bash
    node export.mjs decks/my-talk.html --public -o index.html
    ```
-   `--public` strips all relay URLs and presenter credentials, sets `publicMode: true` (zero network/WebSocket calls for public readers), upgrades embedded `LiveAudience` decks to phone-gated mode, and fails if any private relay URL or key leaks into the output.
+   `--public` sets `publicMode: true` (zero network/WebSocket requests for public readers), strips all presenter credentials and Tailnet URLs, upgrades embedded `LiveAudience` decks to phone-gated mode, and wires `claimRelay` to your Cloudflare Worker so pressing `R` on a podium PC only asks for a 6-digit code. (Pass `--offline-only` to omit `claimRelay` too.)
 
 2. **Connect the projector on talk day (two options, both supported):**
-   - **Your own laptop (private bookmark):** Generate once from your Mac (or tap **Audience → Laptop Bookmark** in your phone app):
-     ```bash
-     node export.mjs --presenter-bookmark https://<you>.github.io/<repo>/
-     ```
-     The `#live=...` fragment carries only derived room credentials (never `PRESENTER_KEY`), is never sent to GitHub servers, and is immediately stripped from the address bar on load.
-   - **Unfamiliar podium PC (6-digit 1-time podium link):** In your phone remote app, tap **Audience → 1-Time Podium Link** to generate a single-use 6-digit code and short URL (`https://<worker>/p/123456`, valid 5 minutes, locked out after 5 failed attempts). Type that short URL in the podium browser (or press `R` on the deck and enter it). It redirects into Presenter Mode bound to that single tab, never exposes your `PRESENTER_KEY`, and can be revoked immediately via **Audience → End Podium Session**.
+   - **Any podium computer (6-digit code):** On your phone remote, tap **Audience → Create 6-Digit Podium Code** (single-use, valid 5 min, brute-force locked after 5 failed guesses). On the podium PC, open your public presentation, press **`R`**, type the **6 digits**, and press **Enter** — it connects straight to your phone remote and closes the dialog automatically. Revoke anytime via **Audience → End Podium Session**.
+   - **Your own laptop (private bookmark):** Generate once from your Mac (`node export.mjs --presenter-bookmark https://<you>.github.io/<repo>/`) or inside **Audience → Own Laptop Bookmark**. The `#live=...` fragment carries only derived room credentials (never `PRESENTER_KEY`), is never sent to GitHub servers, and is immediately stripped from the address bar on load.
 
 3. **Control the audience QR from your phone remote (`Audience` menu):**
    - **Start Audience QR:** Opens an ephemeral, HMAC-signed audience room on the Worker and displays the short `/j#r=...&t=...&e=...` QR code on the projector. Until started, no audience room exists and no QR code is shown.
