@@ -568,6 +568,9 @@ export class SlideRoom {
     this.ctx = ctx;
     this.env = env;
     this.rateWindows = new WeakMap();
+    if (typeof WebSocketRequestResponsePair === 'function') {
+      ctx.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair('ping', 'pong'));
+    }
   }
 
   getSocketMeta(ws) {
@@ -925,6 +928,15 @@ export class SlideRoom {
         connectedAt: now,
         updatedAt: now
       });
+      if (!podId) {
+        for (const other of this.ctx.getWebSockets('deck')) {
+          if (other === server) continue;
+          const old = this.getSocketMeta(other);
+          if (old.deckId === deckId && !old.podId) {
+            try { other.close(4001, 'Connection replaced'); } catch {}
+          }
+        }
+      }
     } else {
       this.setSocketMeta(server, { role: 'remote', roomKind, connectedAt: now });
     }
@@ -996,8 +1008,14 @@ export class SlideRoom {
       return;
     }
 
+    if (message === 'ping') { ws.send('pong'); return; }
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'ping') {
+      ws.send(JSON.stringify({ type: 'pong', ts: msg.ts }));
+      return;
+    }
 
     if (role === 'deck') {
       const deckId = meta.deckId || randomDeckId();
@@ -1024,12 +1042,11 @@ export class SlideRoom {
       }
 
       const outText = JSON.stringify(enrichedMsg);
-      if (enrichedMsg && enrichedMsg.type === 'state') {
-        await this.ctx.storage.put('state:' + deckId, outText);
-        await this.ctx.storage.put('lastState', outText);
-      }
       for (const r of this.ctx.getWebSockets('remote')) {
         try { r.send(outText); } catch {}
+      }
+      if (enrichedMsg.type === 'state') {
+        await this.ctx.storage.put({ ['state:' + deckId]: outText, lastState: outText });
       }
     } else {
       const targetDeckId = (typeof msg.targetDeckId === 'string' && msg.targetDeckId.trim()) ? msg.targetDeckId.trim() : null;

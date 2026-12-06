@@ -346,7 +346,7 @@ function cleanupClient(client) {
 
 function handleMessage(client, text) {
   const { room, role } = client;
-  if (!room || text.length > MAX_MESSAGE_BYTES) return;
+  if (client.closed || !room || text.length > MAX_MESSAGE_BYTES) return;
   if (room.kind === 'audience' && role === 'remote') {
     const now = Date.now();
     if (!client.rateStart || now - client.rateStart >= 1000) {
@@ -358,8 +358,14 @@ function handleMessage(client, text) {
     }
   }
   room.updatedAt = Date.now();
+  if (text === 'ping') { sendText(client, 'pong'); return; }
   let msg;
   try { msg = JSON.parse(text); } catch { return; }
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'ping') {
+    sendText(client, JSON.stringify({ type: 'pong', ts: msg.ts }));
+    return;
+  }
 
   if (role === 'deck') {
     const enrichedMsg = (msg && typeof msg === 'object' && !Array.isArray(msg))
@@ -427,8 +433,16 @@ function attachWebSocket(socket, room, role, meta = {}) {
     updatedAt: now
   };
 
-  if (role === 'deck') room.decks.add(client);
-  else room.remotes.add(client);
+  if (role === 'deck') {
+    room.decks.add(client);
+    for (const previous of room.decks) {
+      if (previous !== client && previous.deckId === client.deckId && previous.podId === client.podId) {
+        closeClientWithCode(previous, 4001, 'Connection replaced');
+      }
+    }
+  } else {
+    room.remotes.add(client);
+  }
 
   notifyPresence(room);
   if (room.kind === 'presenter' && activeAudience && activeAudience.active) {
@@ -531,8 +545,9 @@ function attachWebSocket(socket, room, role, meta = {}) {
 /* ============================================================================
    STATIC & GENERATED HTML PAGES
    ============================================================================ */
-function renderRemoteShell() {
+async function renderRemoteShell() {
   return renderMobileControllerPage({
+    inlineRemoteJs: await fs.promises.readFile(REMOTE_JS, 'utf8').catch(() => null),
     defaultRelays: BACKUP_RELAY ? [BACKUP_RELAY] : [],
     relayLabel: 'Tailnet'
   });
@@ -843,7 +858,7 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/sw.js') {
     res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(renderServiceWorker());
+    res.end(renderServiceWorker({ cacheRemoteScript: !PRESENTER_CREDS && !BACKUP_RELAY }));
     return;
   }
 
@@ -873,7 +888,7 @@ const server = http.createServer(async (req, res) => {
       }
       const safeJson = JSON.stringify(defaults).replace(/</g, '\\u003c');
       const prefix = `window.SLIDE_REMOTE_DEFAULTS=Object.assign(${safeJson},window.SLIDE_REMOTE_DEFAULTS);\n`;
-      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'private, no-store' });
       res.end(prefix + content);
     });
     return;
@@ -881,14 +896,14 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/remote' || url.pathname === '/app') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(renderRemoteShell());
+    res.end(await renderRemoteShell());
     return;
   }
 
   if (url.pathname === '/') {
     if (url.searchParams.has('r') && url.searchParams.has('t')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(renderRemoteShell());
+      res.end(await renderRemoteShell());
       return;
     }
     if (DEFAULT_DECK && fs.existsSync(DEFAULT_DECK)) {

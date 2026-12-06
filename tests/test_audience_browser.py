@@ -36,7 +36,7 @@ def rehearsal(directory):
     # Stage just the files used by the actual handlers. Never load a real .env
     # or open the presenter build, which would try to connect to its relays.
     (directory / "decks").mkdir()
-    for name in ["server.mjs", "cloudflare-worker/join.html", "audience/export/index.html"]:
+    for name in ["server.mjs", "pwa.mjs", "cloudflare-worker/join.html", "audience/export/index.html"]:
         target = directory / name
         target.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(ROOT / name, target)

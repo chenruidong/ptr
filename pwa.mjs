@@ -230,43 +230,48 @@ export function renderManifest() {
   }, null, 2);
 }
 
-export function renderServiceWorker() {
-  return `const CACHE_NAME = 'slides-remote-pwa-v4';
-const CACHEABLE = new Set(['/app', '/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png', '/remote.js']);
+export function renderServiceWorker({ cacheRemoteScript = true } = {}) {
+  return `const CACHE_NAME = 'slides-remote-pwa-v5';
+const CACHEABLE = new Set(['/app', '/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png'${cacheRemoteScript ? ", '/remote.js'" : ''}]);
+
+function cacheableResponse(res) {
+  return res.ok && !res.redirected && !/\\bprivate\\b/i.test(res.headers?.get('Cache-Control') || '');
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/app', '/manifest.webmanifest', '/icon-192.png'])).catch(() => {})
+    caches.open(CACHE_NAME).then(cache => Promise.all([...CACHEABLE].map(async path => {
+      const res = await fetch(path, { redirect: 'error' });
+      if (cacheableResponse(res)) await cache.put(path, res);
+    })))
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('slides-remote-pwa-') && k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
+  if (req.method !== 'GET' || req.headers?.has('Authorization')) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (!CACHEABLE.has(url.pathname) || url.search) return;
 
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() => caches.match(req))
-  );
+  const network = fetch(req);
+  event.waitUntil(network.then(async (res) => {
+    if (!cacheableResponse(res)) return;
+    const copy = res.clone();
+    const cache = await caches.open(CACHE_NAME);
+    await cache.put(req, copy);
+  }).catch(() => {}));
+  event.respondWith(caches.match(req, { cacheName: CACHE_NAME })
+    .catch(() => undefined).then(cached => cached || network));
 });
 `;
 }

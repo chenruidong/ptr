@@ -237,6 +237,8 @@
       .sr-deck-item[aria-current="true"] { background:#1d4e89; border-color:#93c5fd; }
       .sr-slide-trigger { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 10px; width:100%; flex:none; min-height:48px; padding:8px 11px; border:1px solid #475569; border-radius:12px; background:#1e293b; color:#f8fafc; text-align:left; font:inherit; cursor:pointer; }
       .sr-slide-trigger:enabled::after { content:'▾'; grid-column:2; grid-row:1 / 3; color:#93c5fd; }
+      .sr-up-next { grid-column:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#94a3b8; }
+      .sr-up-next:empty { display:none; }
       .sr-slide-trigger:disabled { cursor:default; border-color:#334155; opacity:1; }
       .sr-slide-meta { grid-column:1; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#93c5fd; }
       .sr-slide-title { grid-column:1; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -450,13 +452,58 @@
   /* ==========================================================================
      3. SHARED PHONE CONTROLLER UI (Used on /remote AND in Simulator Drawer)
      ========================================================================== */
+  const criticalCommands = new Set(['nav', 'view', 'action', 'demo1', 'qa_prompt', 'audit_limit', 'handout']);
+  const nextFrame = fn => global.requestAnimationFrame ? global.requestAnimationFrame(fn) : setTimeout(fn, 16);
+  const cancelFrame = id => global.cancelAnimationFrame ? global.cancelAnimationFrame(id) : clearTimeout(id);
+
+  function retryDelay(connection) {
+    const delay = connection.backoffMs;
+    connection.backoffMs = Math.min(4000, delay * 2);
+    return Math.round(delay * (0.8 + Math.random() * 0.2));
+  }
+
+  function monitorSocket(sock, reconnect, onRtt) {
+    let sentAt = 0, deadline, confirmed = false;
+    function probe(urgent = true) {
+      if (sock.readyState !== WebSocket.OPEN) return;
+      if (deadline) return;
+      sentAt = Date.now();
+      try { sock.send(JSON.stringify({ type: 'ping', ts: sentAt })); }
+      catch { reconnect(); return; }
+      // Older relays do not implement pong. Probe them on wake, without
+      // repeatedly disconnecting an otherwise healthy legacy session.
+      if (urgent || confirmed) deadline = setTimeout(reconnect, 650);
+    }
+    const interval = setInterval(() => probe(false), 12000);
+    return {
+      probe,
+      receive(msg) {
+        if (msg.type !== 'pong') return false;
+        if (msg.ts === sentAt || msg.ts == null) {
+          confirmed = true;
+          clearTimeout(deadline);
+          deadline = null;
+          onRtt?.(Math.max(0, Date.now() - sentAt));
+        }
+        return true;
+      },
+      noteActivity() {
+        if (deadline) {
+          clearTimeout(deadline);
+          deadline = null;
+        }
+      },
+      stop() { clearInterval(interval); clearTimeout(deadline); }
+    };
+  }
+
   function mountSlidePicker(trigger, sendMsg) {
     injectStyles();
     trigger.classList.add('sr-slide-trigger');
     trigger.disabled = true;
     trigger.setAttribute('aria-haspopup', 'dialog');
     trigger.title = 'Choose a slide';
-    trigger.innerHTML = `<span class="sr-slide-meta">Waiting for deck…</span><strong class="sr-slide-title">—</strong>`;
+    trigger.innerHTML = `<span class="sr-slide-meta">Waiting for deck…</span><strong class="sr-slide-title">—</strong><small class="sr-up-next"></small>`;
 
     const dialog = document.createElement('dialog');
     dialog.className = 'sr-slide-dialog';
@@ -516,7 +563,10 @@
       if (!choice || trigger.disabled) return;
       const index = Number(choice.dataset.slideIndex);
       dialog.close();
-      if (index !== currentIndex()) sendMsg({ type: 'nav', action: 'goto', index });
+      if (index !== currentIndex()) {
+        navigator.vibrate?.(12);
+        sendMsg({ type: 'nav', action: 'goto', index });
+      }
     });
 
     return {
@@ -525,13 +575,24 @@
         const position = state.id ?? (Number.isInteger(state.index) ? state.index + 1 : '?');
         trigger.querySelector('.sr-slide-meta').textContent = `Slide ${position} / ${state.total ?? '?'}${state.section ? ' · ' + state.section : ''}`;
         trigger.querySelector('.sr-slide-title').textContent = state.title || '—';
+        const nextTitle = state.slideTitles?.[currentIndex() + 1] || state.nextTitle;
+        trigger.querySelector('.sr-up-next').textContent = nextTitle ? 'Next: ' + nextTitle : '';
+        const progress = Number.isInteger(state.total) && state.total > 0
+          ? clampNum(((currentIndex() + 1) / state.total) * 100, 0, 100)
+          : 0;
+        trigger.style.backgroundImage = progress > 0 ? 'linear-gradient(#60a5fa,#60a5fa)' : 'none';
+        trigger.style.backgroundSize = progress > 0 ? `${progress.toFixed(1)}% 2px` : '0 2px';
+        trigger.style.backgroundPosition = 'left bottom';
+        trigger.style.backgroundRepeat = 'no-repeat';
         updateAvailability();
         if (dialog.open) renderList();
       },
       reset(metaText = 'Waiting for presentation…') {
         state = null;
+        trigger.querySelector('.sr-up-next').textContent = '';
         trigger.querySelector('.sr-slide-meta').textContent = metaText;
         trigger.querySelector('.sr-slide-title').textContent = '—';
+        trigger.style.backgroundSize = '0 2px';
         updateAvailability();
       },
       setConnected(value) {
@@ -541,11 +602,15 @@
     };
   }
 
-  function createControllerUI(mountEl, { isSim, sendMsg, onCloseSim, onOpenSettings, onOpenDeckPicker, onOpenSessionMenu }) {
+  function createControllerUI(mountEl, { isSim, sendMsg, onCloseSim, onReconnect, onOpenSettings, onOpenDeckPicker, onOpenSessionMenu }) {
     injectStyles();
     let pointerMode = 'dot';
-    let notesOpen = false;
-    let timerSec = 0, timerRun = false, timerId = null;
+    const read = key => { try { return !isSim && global.sessionStorage?.getItem(key); } catch {} };
+    const save = (key, value) => { try { if (!isSim) global.sessionStorage?.setItem(key, value); } catch {} };
+    let notesOpen = read('sr_notes_open') === '1';
+    let elapsed = Number(read('sr_timer_elapsed')) || 0;
+    let started = Number(read('sr_timer_started')) || 0;
+    let timerId;
 
     const prevStyle = isSim
       ? 'min-height:56px;border-radius:12px;background:#1e293b;border:1px solid #334155;color:#f8fafc;font-weight:700;font-size:14px'
@@ -556,10 +621,10 @@
 
     mountEl.innerHTML = `<div class="${isSim ? 'sr-sim-wrap' : ('sr-remote-wrap' + (isStandalonePwa() ? ' sr-standalone' : ''))}">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0">
-        <div data-sr="conn" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;min-width:0;color:${isSim ? '#86efac' : '#fcd34d'}">
+        <button type="button" data-sr="conn" title="Check connection" style="border:none;background:transparent;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;min-width:0;color:${isSim ? '#86efac' : '#fcd34d'}">
           <span style="width:8px;height:8px;flex:none;border-radius:9999px;background:${isSim ? '#22c55e' : '#f59e0b'}"></span>
           <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${isSim ? 'Phone Simulator' : 'Connecting…'}</span>
-        </div>
+        </button>
         <div style="display:flex;align-items:center;gap:6px;flex:none">
           <button data-sr="timer" style="cursor:pointer;font-family:ui-monospace,monospace;font-size:11.5px;height:30px;padding:0 10px;border-radius:9999px;background:#1e293b;color:#cbd5e1;border:1px solid #334155">00:00 ▸</button>
           ${onOpenSettings ? `<button type="button" data-sr="openSettings" class="sr-icon-btn" aria-label="Remote settings" title="Settings">⚙</button>` : ''}
@@ -567,6 +632,7 @@
         </div>
       </div>
 
+      <small data-sr="delivery" role="status" style="display:none;color:#fcd34d"></small>
       <div data-sr="installTip" style="display:none"></div>
 
       <button type="button" data-sr="deckBar" class="sr-deck-bar" aria-haspopup="dialog">
@@ -575,6 +641,14 @@
       </button>
 
       <button type="button" data-sr="chooseSlide"></button>
+      ${onOpenSessionMenu ? `<section data-sr="waitingPodium" style="padding:11px 12px;background:#1e293b;border:1px solid #334155;border-radius:12px;display:flex;flex-direction:column;gap:7px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <strong style="font-size:12.5px;color:#f8fafc">Connect a Projector</strong>
+          <small data-sr="waitingHint" style="font-size:11px;color:#94a3b8">Press R on projector</small>
+        </div>
+        <button type="button" class="sr-dark-btn primary" data-sr="getPodium" style="padding:9px 12px;font-size:13px">Get 6-Digit Podium Code</button>
+        <output data-sr="waitingCode" aria-live="polite" style="display:none;text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:28px;font-weight:800;letter-spacing:.18em;color:#f8fafc;font-variant-numeric:tabular-nums"></output>
+      </section>` : ''}
 
       <div class="sr-view-bar${onOpenSessionMenu ? ' has-session' : ''}">
         <button type="button" data-sr="toggleGrid" class="sr-view-btn" aria-pressed="false" title="Toggle slide grid overview"${isSim ? '' : ' disabled'}>
@@ -613,7 +687,7 @@
         <div data-sr="pad" class="sr-pad">
           <div style="position:absolute;inset:0;opacity:.16;pointer-events:none;background-image:linear-gradient(to right,#64748b 1px,transparent 1px),linear-gradient(to bottom,#64748b 1px,transparent 1px);background-size:25% 25%"></div>
           <span data-sr="padHint" style="font-size:11.5px;color:#64748b;pointer-events:none;text-align:center;padding:0 12px">Drag finger here to point on slide</span>
-          <div data-sr="thumb" style="display:none;position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:9999px;background:#ef4444;box-shadow:0 0 0 4px rgba(239,68,68,.3);pointer-events:none"></div>
+          <div data-sr="thumb" style="display:none;position:absolute;left:0;top:0;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:9999px;background:#ef4444;box-shadow:0 0 0 4px rgba(239,68,68,.3);pointer-events:none"></div>
         </div>
       </div>
 
@@ -716,8 +790,12 @@
       }
     }
 
+    q('conn').addEventListener('click', () => onReconnect?.());
+    notesCard.style.display = notesOpen ? 'block' : 'none';
+    notesBtn.setAttribute('aria-expanded', String(notesOpen));
     notesBtn?.addEventListener('click', () => {
       notesOpen = !notesOpen;
+      save('sr_notes_open', notesOpen ? '1' : '0');
       notesCard.style.display = notesOpen ? 'block' : 'none';
       notesBtn.setAttribute?.('aria-expanded', String(notesOpen));
     });
@@ -775,34 +853,50 @@
 
     const timerBtn = q('timer');
     const drawTimer = () => {
-      const m = String(Math.floor(timerSec / 60)).padStart(2, '0');
-      const s = String(timerSec % 60).padStart(2, '0');
-      timerBtn.textContent = `${m}:${s} ${timerRun ? '❚❚' : '▸'}`;
+      const seconds = Math.floor((elapsed + (started ? Date.now() - started : 0)) / 1000);
+      const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+      const s = String(seconds % 60).padStart(2, '0');
+      timerBtn.textContent = `${m}:${s} ${started ? '❚❚' : '▸'}`;
     };
-    timerBtn.addEventListener('click', () => {
-      timerRun = !timerRun;
+    const refreshTimer = () => {
       clearInterval(timerId);
       drawTimer();
-      if (timerRun) timerId = setInterval(() => { timerSec++; drawTimer(); }, 1000);
+      if (started) timerId = setInterval(drawTimer, 1000);
+    };
+    refreshTimer();
+    timerBtn.addEventListener('click', () => {
+      if (started) {
+        elapsed += Date.now() - started;
+        started = 0;
+      } else started = Date.now();
+      save('sr_timer_elapsed', elapsed);
+      save('sr_timer_started', started);
+      refreshTimer();
     });
 
     // Pointer / touch tracking (with lossless relative drag + tap detection)
     const padHint = q('padHint');
     let dragging = false, lastSent = 0, downTime = 0, downX = 0, downY = 0, prevX = 0, prevY = 0, accDx = 0, accDy = 0, moved = false;
+    let padRect, moveFrame, activePointer;
+    const invalidatePad = () => { padRect = null; };
+    global.addEventListener?.('resize', invalidatePad);
+    const roundWire = n => Math.round(n * 10000) / 10000;
     const padPos = (cx, cy) => {
-      const r = pad.getBoundingClientRect();
+      const r = padRect || (padRect = pad.getBoundingClientRect());
       const w = r.width || 1, h = r.height || 1;
       return [
-        Math.max(0, Math.min(1, (cx - r.left) / w)),
-        Math.max(0, Math.min(1, (cy - r.top) / h))
+        roundWire(Math.max(0, Math.min(1, (cx - r.left) / w))),
+        roundWire(Math.max(0, Math.min(1, (cy - r.top) / h)))
       ];
     };
     const showThumb = (nx, ny) => {
       thumb.style.display = 'block';
-      thumb.style.left = `${(nx * 100).toFixed(1)}%`;
-      thumb.style.top = `${(ny * 100).toFixed(1)}%`;
+      thumb.style.transform = `translate3d(${nx * padRect.width}px,${ny * padRect.height}px,0)`;
     };
     pad.addEventListener('pointerdown', e => {
+      if (dragging) return;
+      invalidatePad();
+      activePointer = e.pointerId;
       dragging = true;
       moved = false;
       downTime = performance.now();
@@ -817,29 +911,40 @@
       sendMsg({ type: 'pointer', phase: 'start', x: nx, y: ny, dx: 0, dy: 0, mode: pointerMode });
     });
     pad.addEventListener('pointermove', e => {
-      if (!dragging) return;
-      const [nx, ny] = padPos(e.clientX, e.clientY);
+      if (!dragging || e.pointerId !== activePointer) return;
+      const sample = e.getCoalescedEvents?.().at(-1) || e;
+      const [nx, ny] = padPos(sample.clientX, sample.clientY);
       accDx += nx - prevX;
       accDy += ny - prevY;
       prevX = nx;
       prevY = ny;
       if (!moved && Math.hypot(nx - downX, ny - downY) > 0.03) moved = true;
-      showThumb(nx, ny);
+      if (moveFrame == null) moveFrame = nextFrame(flushMove);
+    });
+    function flushMove() {
+      moveFrame = null;
+      if (!dragging) return;
+      if (padRect) showThumb(prevX, prevY);
       const now = performance.now();
-      if (now - lastSent >= 18) {
-        lastSent = now;
-        const dx = accDx, dy = accDy;
+      if (now - lastSent < 15) {
+        moveFrame = nextFrame(flushMove);
+        return;
+      }
+      const sent = sendMsg({ type: 'pointer', phase: 'move', x: prevX, y: prevY, dx: roundWire(accDx), dy: roundWire(accDy), mode: pointerMode });
+      if (sent !== false) {
         accDx = 0;
         accDy = 0;
-        sendMsg({ type: 'pointer', phase: 'move', x: nx, y: ny, dx, dy, mode: pointerMode });
       }
-    });
-    const endDrag = (isCancel) => {
-      if (!dragging) return;
+      lastSent = now;
+    }
+    const endDrag = (id, isCancel) => {
+      if (!dragging || id !== activePointer) return;
       dragging = false;
+      cancelFrame(moveFrame);
+      moveFrame = null;
       thumb.style.display = 'none';
       if (moved && (accDx !== 0 || accDy !== 0)) {
-        sendMsg({ type: 'pointer', phase: 'move', x: prevX, y: prevY, dx: accDx, dy: accDy, mode: pointerMode });
+        sendMsg({ type: 'pointer', phase: 'move', x: prevX, y: prevY, dx: roundWire(accDx), dy: roundWire(accDy), mode: pointerMode });
         accDx = 0;
         accDy = 0;
       }
@@ -849,8 +954,9 @@
       }
       sendMsg({ type: 'pointer_hide' });
     };
-    pad.addEventListener('pointerup', () => endDrag(false));
-    pad.addEventListener('pointercancel', () => endDrag(true));
+    pad.addEventListener('pointerup', e => endDrag(e.pointerId, false));
+    pad.addEventListener('pointercancel', e => endDrag(e.pointerId, true));
+    pad.addEventListener('lostpointercapture', e => endDrag(e.pointerId, true));
 
     function setGestureState(msg) {
       if (msg && msg.active) {
@@ -1066,7 +1172,12 @@
       }
     }
 
-    return { setConnectionStatus, renderState, setGestureState, setDeckBar, setSessionBadge, resetState, installTip };
+    function dispose() {
+      clearInterval(timerId);
+      cancelFrame(moveFrame);
+      global.removeEventListener?.('resize', invalidatePad);
+    }
+    return { dispose, setConnectionStatus, renderState, setGestureState, setDeckBar, setSessionBadge, resetState, installTip };
   }
 
   /* ==========================================================================
@@ -1129,8 +1240,12 @@
       return base + '#' + parts.join('&');
     }
 
+    let wakeLock, requestingWake = false;
     async function keepAwake() {
-      try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch {}
+      if (!navigator.wakeLock || requestingWake || (wakeLock && !wakeLock.released)) return;
+      requestingWake = true;
+      try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+      finally { requestingWake = false; }
     }
 
     // Check for one-time setup hash/query (#k=...&r=...) when not in explicit ?r=&t= session mode
@@ -1184,31 +1299,124 @@
         return getAllDecks().find(d => d.compositeKey === activeCompositeKey) || null;
       }
 
+      const controllerId = randId(12);
+      let sequence = 0, reconnectTarget = null, targetTimer;
+      const pending = new Map();
+      const previews = new Map();
+      let feedbackTimer;
+      function deliveryNotice(message) {
+        const label = rootEl.querySelector('[data-sr="delivery"]');
+        label.textContent = message;
+        label.style.display = 'block';
+        clearTimeout(feedbackTimer);
+        feedbackTimer = setTimeout(() => { label.style.display = 'none'; }, 2200);
+      }
+
       function sendToRelay(relayUrl, msg) {
-        const conn = relayConns.get(relayUrl);
-        if (conn && conn.ws && conn.ws.readyState === WebSocket.OPEN) {
-          try { conn.ws.send(JSON.stringify(msg)); } catch {}
+        const sock = relayConns.get(relayUrl)?.ws;
+        if (sock?.readyState !== WebSocket.OPEN) return false;
+        if (msg.type === 'pointer' && msg.phase === 'move' && sock.bufferedAmount > 8192) return false;
+        try { sock.send(JSON.stringify(msg)); return true; } catch {
+          const conn = relayConns.get(relayUrl);
+          if (conn.ws === sock) connectRelay(conn);
+          return false;
         }
       }
 
-      const sendMsg = (msg) => {
-        const target = getActiveDeck();
-        if (target) {
-          if (msg.type && msg.type !== 'request_state' && msg.type !== 'pointer_hide') {
-            pinnedByUser = true;
-          }
-          const payload = target.deckId && target.deckId !== 'default'
-            ? { ...msg, targetDeckId: target.deckId }
-            : msg;
-          sendToRelay(target.relayUrl, payload);
-          return;
+      function renderCurrent() {
+        const state = lastStates.get(activeCompositeKey);
+        if (!state) return;
+        const preview = previews.get(activeCompositeKey);
+        if (!preview) { ui.renderState(state); return; }
+        const index = preview.index;
+        ui.renderState({ ...state, index, id: index + 1, title: state.slideTitles?.[index] || '',
+          section: '', notes: '', controls: null, gridOpen: false });
+      }
+
+      function forget(entry) {
+        clearTimeout(entry.timer);
+        clearTimeout(entry.retry);
+        pending.delete(entry.msg.cmdId);
+        if (previews.get(entry.key) === entry) {
+          previews.delete(entry.key);
+          if (activeCompositeKey === entry.key) renderCurrent();
         }
-        // Fallback when connected to a single legacy relay before presence arrives
-        for (const conn of relayConns.values()) {
-          if (conn.ws && conn.ws.readyState === WebSocket.OPEN) {
-            try { conn.ws.send(JSON.stringify(msg)); } catch {}
-          }
+      }
+
+      function transmit(entry, conn, retry = false) {
+        if (Date.now() >= entry.expires) { forget(entry); return; }
+        if (!conn.ws || (!retry && entry.sentOn === conn.ws)) return;
+        if (!conn.decks.has(entry.deckId)) return;
+        if (!sendToRelay(conn.url, entry.msg)) return;
+        entry.sentOn = conn.ws;
+        // Re-send on the same connection too: the projector can reconnect
+        // independently while the controller's relay socket stays open, or the
+        // phone socket may have gone half-open without firing onclose.
+        if (entry.retrySafe) {
+          clearTimeout(entry.retry);
+          entry.retry = setTimeout(() => {
+            if (!entry.acked && conn.decks.has(entry.deckId)) {
+              conn.monitor?.probe(false);
+              transmit(entry, conn, true);
+            }
+          }, 750);
         }
+      }
+
+      function flush(conn) {
+        for (const entry of pending.values()) {
+          if (entry.url !== conn.url || entry.acked) continue;
+          // A legacy deck cannot deduplicate a command previously sent to it.
+          if (entry.sentOn && !entry.retrySafe) continue;
+          if (entry.msg.targetDeckId && !conn.decks.has(entry.msg.targetDeckId)) continue;
+          if (!entry.msg.targetDeckId && conn.decks.size !== 1) continue;
+          transmit(entry, conn);
+        }
+      }
+
+      const sendMsg = msg => {
+        const target = reconnectTarget || getActiveDeck();
+        if (!target) {
+          // Early versions of the relay sent neither deck lists nor identifiers.
+          // Before their first state, preserve the single-relay live send only.
+          const conn = relayConns.get(relayList[0]);
+          if (relayList.length === 1 && !conn?.discovered && conn?.status === 'connected') {
+            return sendToRelay(conn.url, criticalCommands.has(msg.type)
+              ? { ...msg, cmdId: controllerId + ':' + (++sequence) } : msg);
+          }
+          return false;
+        }
+        const url = target.relayUrl;
+        const conn = relayConns.get(url);
+        const deckId = target.deckId;
+        const payload = deckId === 'default' ? { ...msg } : { ...msg, targetDeckId: deckId };
+        if (!criticalCommands.has(msg.type)) return sendToRelay(url, payload);
+        pinnedByUser = true;
+        const key = url + '::' + deckId;
+        const state = lastStates.get(key);
+        const id = controllerId + ':' + (++sequence);
+        if (state?.commandInstance) payload.targetInstance = state.commandInstance;
+        const entry = { msg: { ...payload, cmdId: id }, deckId, key, url, retrySafe: !!state?.commandAck,
+          expires: Date.now() + 3000 };
+        if (pending.size >= 8) {
+          const settled = [...pending.values()].find(item => item.acked || (item.sentOn && !item.retrySafe));
+          if (!settled) { deliveryNotice('Waiting for projector · try again'); return false; }
+          forget(settled);
+        }
+        pending.set(id, entry);
+        entry.timer = setTimeout(() => {
+          if (!entry.acked && (!entry.sentOn || entry.retrySafe)) deliveryNotice('Projector did not confirm command');
+          forget(entry);
+        }, 3000);
+        const current = previews.get(key)?.index ?? state?.index ?? (Number(state?.id) - 1);
+        if (msg.type === 'nav' && Number.isInteger(current) && state?.total > 0) {
+          const index = msg.action === 'goto' ? msg.index : current + (msg.action === 'next' ? 1 : -1);
+          entry.index = clampNum(index, 0, state.total - 1);
+          previews.set(key, entry);
+          if (activeCompositeKey === key) renderCurrent();
+        }
+        if (conn.status === 'connected') transmit(entry, conn);
+        return true;
       };
 
       const apiCreds = (mode === 'pwa' && presenterKey) ? deriveKeyCredentials(presenterKey) : null;
@@ -1227,24 +1435,54 @@
         return relayList[0] || normalizeRelayUrl(location.origin);
       }
 
-      async function callSessionApi(path, body) {
-        const base = getSessionRelayUrl();
-        if (!base || !apiToken) throw new Error('Relay or presenter key not ready');
-        const res = await fetch(base + path, {
-          method: body === undefined ? 'GET' : 'POST',
-          headers: {
-            Authorization: 'Bearer ' + apiToken,
-            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
-          },
-          body: body !== undefined ? JSON.stringify(body) : undefined,
-          cache: 'no-store'
-        });
-        let data = {};
-        try { data = await res.json(); } catch {}
-        if (!res.ok || data.ok === false) {
-          throw new Error(data.error || `Request failed (${res.status})`);
+      let healthyApiRelay, audienceOwner;
+      const podiumOwners = new Set();
+      async function callSessionApi(path, body, owner) {
+        if (!apiToken) throw new Error('Presenter key not ready');
+        const connected = [...relayConns.values()].filter(c => c.status === 'connected').map(c => c.url);
+        // Audience and podium records live on the relay that created them.
+        // A different relay cannot confirm that an existing session was revoked.
+        if (!owner && ['/api/session/lock-audience', '/api/session/end-audience', '/api/session/status'].includes(path)) {
+          owner = audienceOwner;
         }
-        return data;
+        const candidates = owner ? [owner] : new Set([
+          getActiveDeck()?.relayUrl, healthyApiRelay, ...connected, ...relayList
+        ].filter(Boolean));
+        let lastError;
+        for (const base of candidates) {
+          let timeout;
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          try {
+            const request = async () => {
+              const res = await fetch(base + path, {
+                method: body === undefined ? 'GET' : 'POST',
+                headers: { Authorization: 'Bearer ' + apiToken,
+                  ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+                body: body !== undefined ? JSON.stringify(body) : undefined,
+                signal: controller?.signal, redirect: 'error', cache: 'no-store'
+              });
+              const data = await res.json();
+              if (!res.ok || data.ok === false) {
+                const err = new Error(data.error || `Request failed (${res.status})`);
+                err.terminal = res.status === 429 || res.status === 400 || res.status === 409;
+                throw err;
+              }
+              return data;
+            };
+            const data = await Promise.race([request(), new Promise((_, reject) => {
+              timeout = setTimeout(() => { controller?.abort(); reject(new Error('Relay timed out')); }, 4000);
+            })]);
+            healthyApiRelay = base;
+            if (path.endsWith('/podium-link') || data.podiums?.length) podiumOwners.add(base);
+            if (path.endsWith('/start-audience') || data.audience?.active) audienceOwner = base;
+            else if (base === audienceOwner && (path.endsWith('/status') || path.endsWith('/end-audience'))) audienceOwner = null;
+            return data;
+          } catch (err) {
+            if (err.terminal) throw err;
+            lastError = err;
+          } finally { clearTimeout(timeout); }
+        }
+        throw lastError || new Error('Relay not ready');
       }
 
       function updateAudienceState(next) {
@@ -1277,10 +1515,92 @@
 
       const ui = createControllerUI(rootEl, {
         isSim: false,
-        sendMsg,
+        sendMsg, onReconnect: wakeConnections,
         onOpenSettings: mode === 'pwa' ? () => openSettingsDialog() : null,
         onOpenDeckPicker: () => openDeckPickerDialog(),
         onOpenSessionMenu: apiToken ? () => openSessionMenuDialog() : null
+      });
+
+      const waitingCard = rootEl.querySelector('[data-sr="waitingPodium"]');
+      const waitingButton = rootEl.querySelector('[data-sr="getPodium"]');
+      const waitingOutput = rootEl.querySelector('[data-sr="waitingCode"]');
+      const waitingHint = rootEl.querySelector('[data-sr="waitingHint"]');
+      const resumeKey = 'sr_pwa_preview';
+      let resumePreview = null, savedPreview = '', hasConnectedDeck = false;
+      if (mode === 'pwa') {
+        try {
+          const saved = JSON.parse(lsGet(resumeKey));
+          if (saved?.room === room && Date.now() - saved.at < 6 * 60 * 60 * 1000) resumePreview = saved.state;
+        } catch {}
+      }
+      function savePreview(st) {
+        if (mode !== 'pwa' || !st) return;
+        const index = Number.isInteger(st.index) ? st.index : (Number.isInteger(st.id) ? st.id - 1 : null);
+        if (!Number.isInteger(index) || !Number.isInteger(st.total)) return;
+        const preview = {
+          index,
+          total: st.total,
+          title: String(st.title || '').slice(0, 180),
+          section: 'Last seen',
+          nextTitle: String(st.slideTitles?.[index + 1] || '').slice(0, 180)
+        };
+        const serialized = JSON.stringify(preview);
+        if (serialized !== savedPreview) {
+          savedPreview = serialized;
+          lsSet(resumeKey, JSON.stringify({ room, at: Date.now(), state: preview }));
+        }
+      }
+      let codeExpiry, codeTick, codeDeadline = 0;
+      function updateWaitingCountdown() {
+        if (!waitingHint) return;
+        if (!lastPodiumCode || !codeDeadline) {
+          waitingHint.textContent = 'Press R on projector';
+          clearInterval(codeTick);
+          codeTick = null;
+          return;
+        }
+        const rem = Math.max(0, Math.ceil((codeDeadline - Date.now()) / 1000));
+        if (rem <= 0) {
+          lastPodiumCode = '';
+          codeDeadline = 0;
+          if (waitingOutput) { waitingOutput.textContent = ''; waitingOutput.style.display = 'none'; }
+          waitingHint.textContent = 'Press R on projector';
+          clearInterval(codeTick);
+          codeTick = null;
+          if (sessionDialog?.open) renderSessionDialogBody();
+          return;
+        }
+        waitingHint.textContent = `Press R on projector · ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}`;
+      }
+      async function createPodium(deckUrl) {
+        const data = await callSessionApi('/api/session/podium-link', { deckUrl });
+        lastPodiumCode = String(data.code || '');
+        lastPodiumUrl = data.shortUrl || data.launchUrl || ('#live=' + data.payload);
+        if (destroyed) return data;
+        codeDeadline = data.claimExp ? data.claimExp * 1000 : Date.now() + 300000;
+        if (waitingOutput) {
+          waitingOutput.textContent = lastPodiumCode.replace(/^(\d{3})(\d{3})$/, '$1 $2');
+          waitingOutput.style.display = lastPodiumCode ? 'block' : 'none';
+        }
+        clearTimeout(codeExpiry);
+        clearInterval(codeTick);
+        updateWaitingCountdown();
+        codeTick = setInterval(updateWaitingCountdown, 1000);
+        codeExpiry = setTimeout(updateWaitingCountdown, Math.max(0, codeDeadline - Date.now()) + 50);
+        void refreshSessionStatus();
+        return data;
+      }
+      waitingButton?.addEventListener('click', async () => {
+        if (waitingButton.disabled) return;
+        waitingButton.disabled = true;
+        try { await createPodium(lsGet('sr_default_deck_url') || ''); }
+        catch (err) {
+          if (waitingOutput) {
+            waitingOutput.textContent = err.message || 'Try again';
+            waitingOutput.style.display = 'block';
+          }
+        }
+        finally { waitingButton.disabled = false; }
       });
 
       // Dismissible tip when opened in mobile Safari (not yet saved to Home Screen)
@@ -1529,13 +1849,10 @@
           sessionBusy = true; sessionErr = ''; sessionMsg = '';
           renderSessionDialogBody();
           try {
-            const data = await callSessionApi('/api/session/podium-link', { deckUrl });
-            lastPodiumCode = data.code || '';
-            lastPodiumUrl = data.shortUrl || data.launchUrl || ('#live=' + data.payload);
+            const data = await createPodium(deckUrl);
             sessionMsg = data.code
               ? `Code ${data.code.slice(0, 3)} ${data.code.slice(3)} ready (valid 5 min). Press R on the podium computer.`
               : '1-time podium code ready!';
-            await refreshSessionStatus();
           } catch (err) {
             sessionErr = err.message || 'Could not create podium link';
           } finally {
@@ -1587,9 +1904,13 @@
           sessionBusy = true; sessionErr = ''; sessionMsg = '';
           renderSessionDialogBody();
           try {
-            await callSessionApi('/api/session/end-podium', {});
+            for (const owner of podiumOwners.size ? [...podiumOwners] : [getSessionRelayUrl()]) {
+              await callSessionApi('/api/session/end-podium', {}, owner);
+              podiumOwners.delete(owner);
+            }
             lastPodiumUrl = '';
             lastPodiumCode = '';
+            if (waitingOutput) waitingOutput.textContent = '';
             sessionMsg = 'All 1-time podium links revoked and disconnected.';
             await refreshSessionStatus();
           } catch (err) {
@@ -1704,6 +2025,7 @@
         });
         settingsDialog.querySelector('[data-sr-set="forget"]').addEventListener('click', () => {
           lsDel('sr_pwa_key');
+          lsDel(resumeKey);
           settingsDialog.close();
           cleanupActiveSession?.();
           cleanupActiveSession = null;
@@ -1717,10 +2039,16 @@
         const active = getActiveDeck();
         const onlineRelays = Array.from(relayConns.values()).filter(c => c.status === 'connected');
 
+        if (waitingCard) {
+          const hadCode = Boolean(lastPodiumCode) && waitingCard.style.display !== 'none';
+          waitingCard.style.display = allDecks.length ? 'none' : 'flex';
+          if (allDecks.length && hadCode) navigator.vibrate?.(25);
+        }
         if (active) {
+          const rtt = relayConns.get(active.relayUrl).rtt;
           const suffix = relayList.length > 1 || mode === 'pwa' ? ` · ${active.relayLabel}` : '';
           const titleBit = active.deckTitle ? active.deckTitle : 'Connected to Projector';
-          ui.setConnectionStatus('connected', allDecks.length, `${titleBit}${suffix}`);
+          ui.setConnectionStatus('connected', allDecks.length, `${titleBit}${suffix}${Number.isFinite(rtt) ? " · " + rtt + "ms" : ""}`);
         } else if (onlineRelays.length > 0) {
           const waitText = relayList.length > 1
             ? `${onlineRelays.length}/${relayList.length} relays ready · waiting for presentation`
@@ -1744,7 +2072,7 @@
       }
 
       function selectDeck(compositeKey, byUser) {
-        if (byUser) pinnedByUser = true;
+        if (byUser) { reconnectTarget = null; pinnedByUser = true; }
         if (activeCompositeKey === compositeKey) {
           refreshHeaderAndBar();
           return;
@@ -1758,7 +2086,7 @@
           return;
         }
         const cached = lastStates.get(compositeKey);
-        if (cached) ui.renderState(cached);
+        if (cached) renderCurrent();
         else ui.resetState(`Connecting to ${target.deckTitle || 'presentation'}…`);
         sendToRelay(target.relayUrl, target.deckId !== 'default'
           ? { type: 'request_state', targetDeckId: target.deckId }
@@ -1773,10 +2101,17 @@
         knownKeys.clear();
         for (const k of currentKeys) knownKeys.add(k);
 
-        if (allDecks.length === 0) {
+        if (reconnectTarget && currentKeys.has(reconnectTarget.compositeKey)) {
+          const restoredKey = reconnectTarget.compositeKey;
+          reconnectTarget = null;
+          selectDeck(restoredKey, false);
+          return;
+        }
+        if (allDecks.length === 0 || reconnectTarget) {
           activeCompositeKey = null;
           pinnedByUser = false;
-          ui.resetState();
+          if (!hasConnectedDeck && !reconnectTarget && resumePreview) ui.renderState(resumePreview);
+          else ui.resetState();
           refreshHeaderAndBar();
           return;
         }
@@ -1799,12 +2134,14 @@
       function connectRelay(conn) {
         if (destroyed) return;
         clearTimeout(conn.reconnectTimer);
+        conn.monitor?.stop();
         if (conn.ws) {
           conn.ws.onopen = conn.ws.onclose = conn.ws.onmessage = conn.ws.onerror = null;
           try { conn.ws.close(); } catch {}
           conn.ws = null;
         }
         conn.status = 'connecting';
+        rememberTarget(conn);
         conn.decks.clear();
         reconcileDecks();
 
@@ -1818,18 +2155,22 @@
         let sock;
         try { sock = new WebSocket(wsUrl); } catch {
           conn.status = 'offline';
-          conn.reconnectTimer = setTimeout(() => connectRelay(conn), conn.backoffMs);
-          conn.backoffMs = Math.min(8000, Math.round(conn.backoffMs * 1.5));
+          conn.reconnectTimer = setTimeout(() => connectRelay(conn), retryDelay(conn));
           reconcileDecks();
           return;
         }
         conn.ws = sock;
-        let opened = false;
+        conn.reconnectTimer = setTimeout(() => connectRelay(conn), 4000);
 
         sock.onopen = () => {
           if (destroyed || sock !== conn.ws) return;
-          opened = true;
-          conn.backoffMs = 2200;
+          clearTimeout(conn.reconnectTimer);
+          conn.backoffMs = 250;
+          conn.monitor = monitorSocket(sock, () => connectRelay(conn), ms => {
+            conn.rtt = ms;
+            refreshHeaderAndBar();
+          });
+          conn.monitor.probe(false);
           conn.status = 'connected';
           reconcileDecks();
           sendToRelay(conn.url, { type: 'request_state' });
@@ -1841,7 +2182,25 @@
           let msg;
           try { msg = JSON.parse(ev.data); } catch { return; }
 
+          if (!msg || conn.monitor?.receive(msg)) return;
+          conn.monitor?.noteActivity();
+          if (msg.type === 'ack') {
+            const entry = pending.get(msg.cmdId);
+            if (entry?.url === conn.url && (!entry.msg.targetDeckId || entry.msg.targetDeckId === msg.deckId)) {
+              if (msg.ok === false) {
+                deliveryNotice('Projector could not apply command');
+                forget(entry);
+                return;
+              }
+              entry.acked = true;
+              clearTimeout(entry.retry);
+              if (previews.get(entry.key) !== entry) forget(entry);
+            }
+            return;
+          }
           if (msg.type === 'presence') {
+            conn.discovered = true;
+            const previousTarget = getActiveDeck();
             conn.status = 'connected';
             conn.decks.clear();
             if (Array.isArray(msg.deckList)) {
@@ -1869,8 +2228,16 @@
                 updatedAt: Date.now()
               });
             }
+            if (previousTarget?.relayUrl === conn.url && !conn.decks.has(previousTarget.deckId)) {
+              holdTarget(previousTarget);
+            }
+            for (const entry of pending.values()) {
+              if (entry.url === conn.url && entry.retrySafe && !conn.decks.has(entry.deckId)) entry.sentOn = null;
+            }
             reconcileDecks();
+            flush(conn);
           } else if (msg.type === 'state') {
+            conn.discovered = true;
             const deckId = (typeof msg.deckId === 'string' && msg.deckId) ? msg.deckId : 'default';
             const compositeKey = conn.url + '::' + deckId;
             const existing = conn.decks.get(deckId) || {
@@ -1889,12 +2256,37 @@
             if (Number.isInteger(msg.total)) existing.total = msg.total;
             existing.updatedAt = Date.now();
             conn.decks.set(deckId, existing);
+            // A deck may reach the backup before the phone loses its primary.
+            // Only the same live page can carry an in-flight command across relays.
+            if (msg.commandInstance) {
+              for (const entry of pending.values()) {
+                if (entry.acked || entry.url === conn.url || entry.deckId !== deckId ||
+                    entry.msg.targetInstance !== msg.commandInstance) continue;
+                if (previews.get(entry.key) === entry) {
+                  previews.delete(entry.key);
+                  previews.set(compositeKey, entry);
+                }
+                entry.url = conn.url;
+                entry.key = compositeKey;
+                if (reconnectTarget?.deckId === deckId) reconnectTarget = null;
+              }
+            }
             lastStates.set(compositeKey, msg);
+            hasConnectedDeck = true;
+            if (!activeCompositeKey || compositeKey === activeCompositeKey) {
+              resumePreview = null;
+              savePreview(msg);
+            }
+            const preview = previews.get(compositeKey);
+            if (preview && (!msg.commandAck || preview.acked || msg.appliedCmdId === preview.msg.cmdId)) {
+              previews.delete(compositeKey);
+            }
+            flush(conn);
 
             if (!activeCompositeKey) {
               reconcileDecks();
             } else if (compositeKey === activeCompositeKey) {
-              ui.renderState(msg);
+              renderCurrent();
               refreshHeaderAndBar();
             } else {
               refreshHeaderAndBar();
@@ -1906,6 +2298,9 @@
               ui.setGestureState(msg);
             }
           } else if (msg.type === 'audience_session') {
+            if (msg.active) audienceOwner = conn.url;
+            else if (audienceOwner && audienceOwner !== conn.url) return;
+            else audienceOwner = null;
             updateAudienceState(msg.active ? msg : null);
           } else if (msg.type === 'audience_status') {
             if (audienceSession && Number.isInteger(msg.phones)) {
@@ -1918,13 +2313,14 @@
 
         sock.onclose = () => {
           if (destroyed || sock !== conn.ws) return;
+          clearTimeout(conn.reconnectTimer);
+          conn.monitor?.stop();
+          rememberTarget(conn);
           conn.ws = null;
           conn.status = 'offline';
           conn.decks.clear();
           reconcileDecks();
-          const delay = opened ? 2200 : conn.backoffMs;
-          if (!opened) conn.backoffMs = Math.min(8000, Math.round(conn.backoffMs * 1.5));
-          conn.reconnectTimer = setTimeout(() => connectRelay(conn), delay);
+          conn.reconnectTimer = setTimeout(() => connectRelay(conn), retryDelay(conn));
         };
 
         sock.onerror = () => {};
@@ -1937,29 +2333,53 @@
           ws: null,
           status: 'connecting',
           reconnectTimer: null,
-          backoffMs: 2200,
+          backoffMs: 250,
           decks: new Map()
         };
         relayConns.set(rUrl, conn);
         connectRelay(conn);
       }
 
-      const onVisibility = () => {
-        if (document.visibilityState === 'visible') {
-          keepAwake();
-          for (const conn of relayConns.values()) {
-            conn.backoffMs = 2200;
-            if (!conn.ws || conn.ws.readyState !== WebSocket.OPEN) connectRelay(conn);
-          }
+      function holdTarget(target) {
+        reconnectTarget = target;
+        clearTimeout(targetTimer);
+        targetTimer = setTimeout(() => {
+          reconnectTarget = null;
+          reconcileDecks();
+        }, 3000);
+      }
+      function rememberTarget(conn) {
+        const target = getActiveDeck();
+        if (target?.relayUrl === conn.url) holdTarget(target);
+      }
+      function wakeConnections() {
+        keepAwake();
+        for (const conn of relayConns.values()) {
+          conn.backoffMs = 250;
+          if (conn.ws?.readyState === WebSocket.OPEN) conn.monitor?.probe();
+          else connectRelay(conn);
         }
-      };
+      }
+      const onVisibility = () => { if (document.visibilityState === 'visible') wakeConnections(); };
+      const wakeEvents = ['pageshow', 'focus', 'online'];
+      for (const name of wakeEvents) global.addEventListener?.(name, wakeConnections);
+      document.addEventListener('pointerdown', keepAwake, { once: true });
       document.addEventListener('visibilitychange', onVisibility);
 
       cleanupActiveSession = () => {
         destroyed = true;
+        ui.dispose();
+        clearTimeout(codeExpiry);
+        clearInterval(codeTick);
+        clearTimeout(feedbackTimer);
+        clearTimeout(targetTimer);
+        for (const entry of pending.values()) { clearTimeout(entry.timer); clearTimeout(entry.retry); }
+        for (const name of wakeEvents) global.removeEventListener?.(name, wakeConnections);
+        document.removeEventListener('pointerdown', keepAwake);
         document.removeEventListener('visibilitychange', onVisibility);
         for (const conn of relayConns.values()) {
           clearTimeout(conn.reconnectTimer);
+          conn.monitor?.stop();
           if (conn.ws) {
             conn.ws.onopen = conn.ws.onclose = conn.ws.onmessage = conn.ws.onerror = null;
             try { conn.ws.close(); } catch {}
@@ -2426,11 +2846,22 @@
     let stageFsActive = false, fsBackdropEl = null, fsStageEl = null, fsWrapEl = null, builtinGridEl = null;
     const manualGestures = [];
 
-    function ensureLaser() {
+    let geometry, laserFrame, pendingLaser, laserX = 0, laserY = 0, laserPaintedAt = 0, laserSnapNext = true;
+    const invalidateGeometry = () => { geometry = null; laserSnapNext = true; };
+    function stageGeometry() {
+      if (geometry) return geometry;
       const stage = document.querySelector(stageSelector);
       if (!stage) return null;
-      if (getComputedStyle(stage).position === 'static') stage.style.position = 'relative';
+      const entries = getGestureEntries(stage).map(entry => ({ ...entry, rect: entry.el.getBoundingClientRect() }));
+      geometry = { stage, rect: stage.getBoundingClientRect(), width: stage.clientWidth,
+        height: stage.clientHeight, entries };
+      return geometry;
+    }
+
+    function ensureLaser(stage) {
+      if (!stage) return null;
       if (!laserEl || !stage.contains(laserEl)) {
+        if (getComputedStyle(stage).position === 'static') stage.style.position = 'relative';
         laserEl = document.createElement('div');
         laserEl.className = 'sr-laser';
         laserVis = document.createElement('div');
@@ -2451,19 +2882,51 @@
       return hudEl;
     }
 
-    function showLaser(nx, ny, mode, duration = 2200) {
-      const stage = ensureLaser();
-      if (!stage) return;
-      const x = Math.max(0, Math.min(1, nx)) * stage.clientWidth;
-      const y = Math.max(0, Math.min(1, ny)) * stage.clientHeight;
-      laserVis.className = mode === 'spotlight' ? 'sr-laser-spot' : 'sr-laser-dot';
-      laserEl.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    function paintLaser(now) {
+      laserFrame = null;
+      const point = pendingLaser;
+      const frame = stageGeometry();
+      if (!point || !frame || !ensureLaser(frame.stage)) return;
+      const targetX = clampNum(point.nx, 0, 1) * frame.width;
+      const targetY = clampNum(point.ny, 0, 1) * frame.height;
+      laserVis.className = point.mode === 'spotlight' ? 'sr-laser-spot' : 'sr-laser-dot';
+      const ts = typeof now === 'number' ? now : performance.now();
+      const shouldSnap = point.snap || laserSnapNext || !laserPaintedAt || (ts - laserPaintedAt > 120) || !global.requestAnimationFrame;
+      if (shouldSnap) {
+        laserX = targetX;
+        laserY = targetY;
+        laserSnapNext = false;
+      } else {
+        const blend = 1 - Math.exp(-Math.max(1, ts - laserPaintedAt) / 12);
+        laserX += (targetX - laserX) * blend;
+        laserY += (targetY - laserY) * blend;
+        if (Math.hypot(targetX - laserX, targetY - laserY) < 0.45) {
+          laserX = targetX;
+          laserY = targetY;
+        } else {
+          laserFrame = nextFrame(paintLaser);
+        }
+      }
+      laserPaintedAt = ts;
+      point.snap = false;
+      laserEl.style.transform = `translate3d(${laserX.toFixed(1)}px, ${laserY.toFixed(1)}px, 0)`;
       laserEl.classList.add('visible');
       clearTimeout(laserTimer);
-      laserTimer = setTimeout(hideLaser, duration);
+      laserTimer = setTimeout(hideLaser, point.duration);
+    }
+
+    function showLaser(nx, ny, mode, duration = 2200, snap = false) {
+      pendingLaser = { nx, ny, mode, duration, snap: Boolean(snap) };
+      if (laserFrame != null) return;
+      laserFrame = nextFrame(paintLaser);
     }
 
     function hideLaser() {
+      cancelFrame(laserFrame);
+      laserFrame = null;
+      pendingLaser = null;
+      laserPaintedAt = 0;
+      laserSnapNext = true;
       if (laserEl) laserEl.classList.remove('visible');
     }
 
@@ -2523,16 +2986,15 @@
     }
 
     function measureControls(stage, nx, ny) {
-      const entries = getGestureEntries(stage);
+      const { entries, rect: sr } = stageGeometry();
       if (entries.length === 0) return [];
-      const sr = stage.getBoundingClientRect();
       const sw = sr.width || stage.clientWidth || 1;
       const sh = sr.height || stage.clientHeight || 1;
       const diag = Math.hypot(sw, sh) || 1;
       const px = sr.left + clampNum(nx, 0, 1) * sw;
       const py = sr.top + clampNum(ny, 0, 1) * sh;
       return entries.map(entry => {
-        const er = entry.el.getBoundingClientRect();
+        const er = entry.rect;
         const cx = clampNum(px, er.left, er.right);
         const cy = clampNum(py, er.top, er.bottom);
         const distPx = Math.hypot(px - cx, py - cy);
@@ -2557,8 +3019,9 @@
     }
 
     function buildGestureCtx(active, stage, extra = {}) {
-      const stageRect = stage?.getBoundingClientRect ? stage.getBoundingClientRect() : { left: 0, top: 0, width: 1, height: 1 };
-      const elRect = active.el.getBoundingClientRect ? active.el.getBoundingClientRect() : { left: 0, top: 0, width: 1, height: 1 };
+      const frame = stage && stageGeometry();
+      const stageRect = frame?.rect;
+      const elRect = frame?.entries.find(entry => entry.el === active.el)?.rect;
       return {
         el: active.el,
         target: active.target,
@@ -2629,7 +3092,9 @@
       if (!el) return () => {};
       const entry = { el, type: config.type || el.dataset?.srGesture || 'slider-x', config };
       manualGestures.push(entry);
+      invalidateGeometry();
       return () => {
+        invalidateGeometry();
         const idx = manualGestures.indexOf(entry);
         if (idx !== -1) manualGestures.splice(idx, 1);
         if (activeGesture?.el === el) deactivateGesture();
@@ -2801,8 +3266,9 @@
     }
 
     function handleCommand(msg) {
-      if (!msg || !msg.type) return;
-      const stage = document.querySelector(stageSelector);
+      if (typeof msg?.type !== 'string') return;
+      if (msg.phase === 'start' || msg.type === 'pointer_tap') invalidateGeometry();
+      const stage = msg.type.startsWith('pointer') ? stageGeometry()?.stage : document.querySelector(stageSelector);
       if (activeGesture && (!stage || !stage.contains(activeGesture.el))) {
         deactivateGesture();
       }
@@ -2879,7 +3345,7 @@
           }));
           return;
         }
-        showLaser(msg.x, msg.y, msg.mode || 'dot');
+        showLaser(msg.x, msg.y, msg.mode || 'dot', 2200, msg.phase === 'start');
         if (stage) {
           const measured = measureControls(stage, msg.x, msg.y);
           const hit = measured[0];
@@ -2904,10 +3370,37 @@
         hideLaser();
       } else if (msg.type === 'action') {
         onAction?.(msg.action, msg.payload);
+      } else if (criticalCommands.has(msg.type)) {
+        onAction?.(msg.type, msg.patch ?? msg.text ?? msg.limit ?? msg.open);
       }
     }
 
+    let appliedCmdId;
+    const commandInstance = randId(12);
+    const seenCommands = new Map();
+    function receiveCommand(sock, msg) {
+      const id = msg.cmdId;
+      if (!criticalCommands.has(msg.type) || id == null) { handleCommand(msg); return; }
+      if (!(Number.isSafeInteger(id) || (typeof id === 'string' && id.length <= 96))) return;
+      let ok = false;
+      if (!msg.targetInstance || msg.targetInstance === commandInstance) {
+        if (!seenCommands.has(id)) {
+          if (seenCommands.size >= 256) seenCommands.delete(seenCommands.keys().next().value);
+          appliedCmdId = id;
+          try {
+            handleCommand(msg);
+            ok = true;
+          } catch (err) {
+            console.error('Slide command failed', err);
+          }
+          seenCommands.set(id, ok);
+        } else ok = seenCommands.get(id);
+      }
+      sock.send(JSON.stringify({ type: 'ack', cmdId: id, ok }));
+    }
+
     function sync() {
+      invalidateGeometry();
       const stage = document.querySelector(stageSelector);
       if (activeGesture && (!stage || !stage.contains(activeGesture.el))) {
         deactivateGesture();
@@ -2918,7 +3411,7 @@
         deckTitle: getDeckTitle(),
         gridOpen: isDeckGridOpen(),
         fullscreen: isNativeFullscreen() || stageFsActive,
-        ...getState()
+        ...getState(), commandAck: true, commandInstance, appliedCmdId
       };
       if (ws && ws.readyState === WebSocket.OPEN) {
         try { ws.send(JSON.stringify(st)); } catch {}
@@ -2941,13 +3434,32 @@
     }
 
     function emitStatus(status) {
-      onStatusChange?.({ status, remotes: remoteCount, usingBackup, persistent: isPersistent });
+      onStatusChange?.({ status, rtt: projectorRtt, remotes: remoteCount, usingBackup, persistent: isPersistent });
       updateModalStatus(status);
     }
 
-    function connect(preferBackup = false) {
-      clearTimeout(reconnectTimer);
+    const deckRetry = { backoffMs: 250 };
+    const dialCandidates = new Set();
+    let deckMonitor, projectorRtt, dialTimeout = 4500, suspended = false, raceTimer = null;
+    function cancelDialCandidates(keepSock = null) {
       clearTimeout(connectTimer);
+      clearTimeout(raceTimer);
+      connectTimer = null;
+      raceTimer = null;
+      for (const s of Array.from(dialCandidates)) {
+        if (s === keepSock) continue;
+        s.onopen = s.onmessage = s.onclose = s.onerror = null;
+        try { s.close(); } catch {}
+        dialCandidates.delete(s);
+      }
+      if (keepSock) dialCandidates.delete(keepSock);
+    }
+
+    function connect(preferBackup = false) {
+      suspended = false;
+      deckMonitor?.stop();
+      clearTimeout(reconnectTimer);
+      cancelDialCandidates();
       if (ws) {
         ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
         try { ws.close(); } catch {}
@@ -2956,7 +3468,7 @@
       remoteCount = 0;
 
       const hasPrimary = isHttpUrl(relayBase);
-      const hasBackup = isHttpUrl(backupRelay);
+      const hasBackup = !podId && isHttpUrl(backupRelay);
       const canFailoverToBackup = hasBackup && backupRelay !== relayBase;
       usingBackup = (preferBackup && hasBackup) || (!hasPrimary && hasBackup);
 
@@ -2967,75 +3479,138 @@
         if (isPublicMode) { relayBase = ''; backupRelay = ''; }
         resolveCredentials();
         emitAudienceSession(null);
+        suspended = true;
         emitStatus('ended');
         return;
       }
-      const wsUrl = buildWsUrl(targetBase, room, token, 'deck', { deckId, deckTitle: getDeckTitle(), podId, exp: sessionExp });
-      if (!wsUrl) { emitStatus('local'); return; }
+      if (!targetBase || !room || !token) { emitStatus('local'); return; }
 
       emitStatus('connecting');
-      let sock;
-      try { sock = new WebSocket(wsUrl); } catch {
-        if (!usingBackup && canFailoverToBackup) { connect(true); return; }
-        emitStatus('offline');
-        reconnectTimer = setTimeout(() => connect(false), 2500);
-        return;
-      }
-      ws = sock;
-      let opened = false;
+      const alternateBase = (hasPrimary && canFailoverToBackup) ? (usingBackup ? relayBase : backupRelay) : '';
+      let alternateDialed = false;
+      let won = false;
 
-      if (!usingBackup && canFailoverToBackup) {
-        connectTimer = setTimeout(() => {
-          if (sock !== ws || opened) return;
-          connect(true);
-        }, 5000);
+      function onCandidateFailed() {
+        if (won) return;
+        if (alternateBase && !alternateDialed) {
+          clearTimeout(raceTimer);
+          raceTimer = null;
+          dial(alternateBase);
+          return;
+        }
+        if (dialCandidates.size === 0 && !ws) {
+          clearTimeout(connectTimer);
+          emitStatus('offline');
+          reconnectTimer = setTimeout(() => connect(alternateBase ? !usingBackup : usingBackup), retryDelay(deckRetry));
+        }
       }
 
-      sock.onopen = () => {
-        if (sock !== ws) return;
-        clearTimeout(connectTimer);
-        opened = true;
-        refreshModal();
-        emitStatus('connected');
-        sync();
-      };
-      sock.onmessage = (ev) => {
-        if (sock !== ws) return;
-        let msg; try { msg = JSON.parse(ev.data); } catch { return; }
-        if (msg.type === 'presence') {
-          remoteCount = msg.remotes || 0;
+      function dial(base) {
+        if (won || suspended) return;
+        if (base === alternateBase) alternateDialed = true;
+        const wsUrl = buildWsUrl(base, room, token, 'deck', { deckId, deckTitle: getDeckTitle(), podId, exp: sessionExp });
+        if (!wsUrl) { onCandidateFailed(); return; }
+        let sock;
+        try { sock = new WebSocket(wsUrl); } catch {
+          onCandidateFailed();
+          return;
+        }
+        dialCandidates.add(sock);
+
+        sock.onopen = () => {
+          if (won || !dialCandidates.has(sock)) {
+            try { sock.close(); } catch {}
+            return;
+          }
+          won = true;
+          cancelDialCandidates(sock);
+          ws = sock;
+          usingBackup = base === backupRelay && base !== relayBase;
+          deckRetry.backoffMs = 250;
+          dialTimeout = 4500;
+          safeSet('sessionStorage', 'sr_last_relay', base);
+          deckMonitor = monitorSocket(sock, () => connect(usingBackup), ms => {
+            projectorRtt = ms;
+          });
+          deckMonitor.probe(false);
+          refreshModal();
           emitStatus('connected');
-          if (remoteCount > 0) sync();
-        } else if (msg.type === 'audience_session') {
-          emitAudienceSession(msg.active ? msg : null);
-        } else {
-          handleCommand(msg);
-        }
-      };
-      sock.onclose = (ev) => {
-        if (sock !== ws) return;
-        clearTimeout(connectTimer);
-        ws = null;
-        remoteCount = 0;
-        if (ev && (ev.code === 4000 || ev.code === 4003)) {
-          liveSession = null;
-          safeRemove('sessionStorage', 'sr_live_session');
-          if (isPublicMode) { relayBase = ''; backupRelay = ''; }
-          resolveCredentials();
-          emitAudienceSession(null);
-          emitStatus('ended');
-          return;
-        }
-        // Automatic failover: if primary failed to open and a backup relay is configured, switch immediately
-        if (!opened && !usingBackup && canFailoverToBackup) {
-          connect(true);
-          return;
-        }
-        emitStatus('offline');
-        const nextPreferBackup = (!opened && usingBackup && hasPrimary) ? false : usingBackup;
-        reconnectTimer = setTimeout(() => connect(nextPreferBackup), 2500);
-      };
-      sock.onerror = () => {};
+          sync();
+        };
+        sock.onmessage = (ev) => {
+          if (sock !== ws) return;
+          let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+          if (!msg || deckMonitor?.receive(msg)) return;
+          deckMonitor?.noteActivity();
+          if (msg.type === 'presence') {
+            const wasPaired = remoteCount > 0;
+            remoteCount = msg.remotes || 0;
+            emitStatus('connected');
+            if (remoteCount > 0) {
+              sync();
+              if (!wasPaired && modalEl) {
+                const pairedModal = modalEl;
+                const label = modalEl.querySelector('[data-sr-m="status"]');
+                if (label) label.textContent = '✓ Phone connected';
+                setTimeout(() => { if (modalEl === pairedModal && remoteCount) closeModal(); }, 450);
+              }
+            }
+          } else if (msg.type === 'audience_session') {
+            emitAudienceSession(msg.active ? msg : null);
+          } else {
+            receiveCommand(sock, msg);
+          }
+        };
+        sock.onclose = (ev) => {
+          const wasWinner = sock === ws;
+          const wasCandidate = dialCandidates.delete(sock);
+          if (!wasWinner && !wasCandidate) return;
+          if (wasWinner) {
+            clearTimeout(connectTimer);
+            deckMonitor?.stop();
+            ws = null;
+            remoteCount = 0;
+          }
+          if (ev?.code === 4001) {
+            cancelDialCandidates();
+            suspended = true;
+            emitStatus('offline');
+            return;
+          }
+          if (ev && (ev.code === 4000 || ev.code === 4003)) {
+            cancelDialCandidates();
+            liveSession = null;
+            safeRemove('sessionStorage', 'sr_live_session');
+            if (isPublicMode) { relayBase = ''; backupRelay = ''; }
+            resolveCredentials();
+            emitAudienceSession(null);
+            suspended = true;
+            emitStatus('ended');
+            return;
+          }
+          if (wasWinner) {
+            emitStatus('offline');
+            reconnectTimer = setTimeout(() => connect(usingBackup), retryDelay(deckRetry));
+          } else {
+            onCandidateFailed();
+          }
+        };
+        sock.onerror = () => {};
+      }
+
+      // Happy-Eyeballs: start preferred relay immediately, race backup after 380ms
+      // without aborting primary so slow networks still succeed on whichever connects first.
+      if (alternateBase) {
+        raceTimer = setTimeout(() => dial(alternateBase), 380);
+      }
+      dial(targetBase);
+      if (dialCandidates.size > 0) {
+        connectTimer = setTimeout(() => {
+          if (won) return;
+          dialTimeout = Math.min(12000, Math.round(dialTimeout * 1.5));
+          connect(alternateBase ? !usingBackup : usingBackup);
+        }, dialTimeout);
+      }
     }
 
     function updateModalStatus(status) {
@@ -3084,14 +3659,15 @@
       simUI = createControllerUI(simEl, {
         isSim: true,
         sendMsg: handleCommand,
-        onCloseSim: () => { simEl.remove(); simEl = null; simUI = null; deactivateGesture(); hideLaser(); }
+        onCloseSim: () => { simUI.dispose(); simEl.remove(); simEl = null; simUI = null; deactivateGesture(); hideLaser(); }
       });
       sync();
     }
 
     function disconnectLiveSession() {
+      deckMonitor?.stop();
       clearTimeout(reconnectTimer);
-      clearTimeout(connectTimer);
+      cancelDialCandidates();
       if (ws) {
         ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
         try { ws.close(1000, 'Disconnected by presenter'); } catch {}
@@ -3157,7 +3733,7 @@
                 </div>
               `}
               <div>
-                <input data-sr-m="pin" type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" aria-label="6-digit podium code" style="text-align:center;font-size:28px;font-weight:800;letter-spacing:.22em;padding:12px 10px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;color:#14213d" />
+                <input data-sr-m="pin" type="text" inputmode="numeric" maxlength="2048" autocomplete="one-time-code" placeholder="000 000" aria-label="6-digit podium code" style="text-align:center;font-size:28px;font-weight:800;letter-spacing:.22em;padding:12px 10px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;color:#14213d" />
               </div>
               <button type="submit" data-sr-m="claimBtn" class="sr-btn" style="background:#1d5ca8;color:#fff;padding:11px 14px;font-size:14px;border-radius:10px">Connect</button>
               <div data-sr-m="status" style="font-size:12px;text-align:center;min-height:18px;color:#5b6472"></div>
@@ -3181,13 +3757,23 @@
         const statusEl = modalEl.querySelector('[data-sr-m="status"]');
         const submitBtn = modalEl.querySelector('[data-sr-m="claimBtn"]');
 
+        const claimModal = modalEl;
         pinInput?.addEventListener('input', () => {
-          const digits = pinInput.value.replace(/\D+/g, '').slice(0, 6);
-          pinInput.value = digits.length > 3 ? (digits.slice(0, 3) + ' ' + digits.slice(3)) : digits;
+          const raw = pinInput.value.trim();
+          if (raw.includes('#live=') && applyLiveLink(raw)) { closeModal(); openPublicModal(); return; }
+          const link = /^(?:https?:\/\/[^/\s]+)?\/p\/(\d{6})\/?$/i.exec(raw);
+          const digits = link ? link[1] : raw.replace(/\s/g, '');
+          if (!/^\d{0,6}$/.test(digits)) return;
+          if (link && !claimRelay && /^https?:/.test(raw)) {
+            const relayInput = claimModal.querySelector('[data-sr-m="claimUrl"]');
+            if (relayInput && !relayInput.value.trim()) relayInput.value = new URL(raw).origin;
+          }
+          pinInput.value = digits.length > 3 ? digits.slice(0, 3) + ' ' + digits.slice(3) : digits;
+          if (digits.length === 6) claimPin();
         });
 
-        modalEl.querySelector('[data-sr-m="pinForm"]').addEventListener('submit', async (e) => {
-          e.preventDefault();
+        async function claimPin() {
+          if (submitBtn.disabled) return;
           const digits = (pinInput?.value || '').replace(/\D+/g, '');
           const targetRelay = claimRelay || normalizeRelayUrl(modalEl.querySelector('[data-sr-m="claimUrl"]')?.value || '');
           if (!targetRelay) {
@@ -3213,9 +3799,11 @@
             if (!res.ok || !data.ok || !data.payload) {
               throw new Error(data.error || 'Invalid or expired code');
             }
+            if (modalEl !== claimModal) return;
             if (applyLiveLink(data.payload)) {
               if (statusEl) statusEl.innerHTML = '<span style="color:#15803d;font-weight:700">✓ Connected!</span>';
-              setTimeout(() => closeModal(), 650);
+              closeModal();
+              openPublicModal();
               return;
             }
             throw new Error('Could not apply podium session');
@@ -3224,6 +3812,10 @@
             if (statusEl) statusEl.innerHTML = `<span style="color:#b34712">${esc(err.message || 'Invalid or expired code')}</span>`;
             pinInput?.select?.();
           }
+        }
+        modalEl.querySelector('[data-sr-m="pinForm"]').addEventListener('submit', e => {
+          e.preventDefault();
+          claimPin();
         });
 
         modalEl.querySelector('[data-sr-m="advApply"]')?.addEventListener('click', () => {
@@ -3430,12 +4022,23 @@
     document.addEventListener?.('fullscreenchange', onFullscreenChange);
     document.addEventListener?.('webkitfullscreenchange', onFullscreenChange);
 
-    global.addEventListener?.('focus', () => { if (ws && ws.readyState === WebSocket.OPEN) sync(); });
+    function wakeDeck() {
+      if (!getActiveBase() || suspended) return;
+      deckRetry.backoffMs = 250;
+      dialTimeout = 4500;
+      if (ws?.readyState === WebSocket.OPEN) {
+        deckMonitor?.probe();
+        sync();
+      } else connect(usingBackup);
+    }
+    global.addEventListener?.('resize', invalidateGeometry);
+    global.addEventListener?.('scroll', invalidateGeometry, true);
+    for (const name of ['focus', 'pageshow', 'online']) global.addEventListener?.(name, wakeDeck);
     document.addEventListener?.('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && ws && ws.readyState === WebSocket.OPEN) sync();
+      if (document.visibilityState === 'visible') wakeDeck();
     });
 
-    connect();
+    connect(backupRelay && safeGet('sessionStorage', 'sr_last_relay') === backupRelay);
     return {
       sync,
       openModal,
