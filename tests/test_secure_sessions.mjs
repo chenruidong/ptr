@@ -324,8 +324,8 @@ test('Worker 1-time podium link binds to 1 browser tab and revokes cleanly on en
   assert.equal(afterEnd.webSocket.closeCode, 4000);
 });
 
-test('Worker 6-digit podium code: /p/XXXXXX single-use redirect, HEAD safe, /api/podium/claim, and 5-try brute-force lockout', async () => {
-  const { env } = createMockEnv(TEST_KEY);
+test('Worker 6-digit podium code: /p/XXXXXX single-use redirect, HEAD safe, /api/podium/claim, and per-IP 5-try ban', async () => {
+  const { env, getDoCalls, resetDoCalls } = createMockEnv(TEST_KEY);
 
   // 1. Mint 6-digit podium link with deckUrl
   const podRes = await worker.fetch(apiReq('/api/session/podium-link', {
@@ -363,21 +363,33 @@ test('Worker 6-digit podium code: /p/XXXXXX single-use redirect, HEAD safe, /api
   assert.equal(claimed.ok, true);
   assert.equal(claimed.payload, podData2.payload);
 
-  // 6. Brute-force guard: 5 wrong guesses wipe pending codes and return 429
+  // 6. Per-IP brute-force guard: 5 wrong guesses ban ONLY the attacker IP (0 DO calls after ban)
+  //    while leaving the pending code valid for the real podium computer on another IP!
   const podRes3 = await worker.fetch(apiReq('/api/session/podium-link', {
     body: { deckUrl: 'https://example.github.io/my-talk/' }
   }), env);
   const podData3 = await podRes3.json();
   const wrongCode = podData3.code === '000000' ? '111111' : '000000';
+  const attackerHeaders = { 'CF-Connecting-IP': '203.0.113.99' };
+  const podiumHeaders = { 'CF-Connecting-IP': '198.51.100.42' };
+
   for (let i = 0; i < 4; i++) {
-    const r = await worker.fetch(new Request(`https://relay.example.com/p/${wrongCode}`), env);
+    const r = await worker.fetch(new Request(`https://relay.example.com/p/${wrongCode}`, { headers: attackerHeaders }), env);
     assert.equal(r.status, 404);
   }
-  const fifth = await worker.fetch(new Request(`https://relay.example.com/p/${wrongCode}`), env);
+  const fifth = await worker.fetch(new Request(`https://relay.example.com/p/${wrongCode}`, { headers: attackerHeaders }), env);
   assert.equal(fifth.status, 429);
-  // Even the real code is now locked/wiped until presenter mints a fresh one
-  const realAfterLock = await worker.fetch(new Request(podData3.shortUrl), env);
-  assert.equal(realAfterLock.status, 429);
+
+  // Attacker IP is now banned at the stateless edge (0 DO calls even if they guess the real code!)
+  resetDoCalls();
+  const attackerBlocked = await worker.fetch(new Request(podData3.shortUrl, { headers: attackerHeaders }), env);
+  assert.equal(attackerBlocked.status, 429);
+  assert.equal(getDoCalls(), 0, 'Banned IP must be rejected at stateless edge with zero DO calls');
+
+  // Real podium PC on a different IP STILL claims the valid 6-digit code cleanly!
+  const podiumSuccess = await worker.fetch(new Request(podData3.shortUrl, { headers: podiumHeaders }), env);
+  assert.equal(podiumSuccess.status, 302);
+  assert.equal(podiumSuccess.headers.get('Location'), podData3.launchUrl);
 });
 
 /* ============================================================================

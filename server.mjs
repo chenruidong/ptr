@@ -73,7 +73,9 @@ const DEFAULT_PODIUM_TTL_SEC = 4 * 60 * 60;
 const MAX_PODIUM_TTL_SEC = 6 * 60 * 60;
 const PODIUM_CLAIM_TTL_SEC = 5 * 60;
 const MAX_CLAIM_FAILS = 5;
-const CLAIM_LOCKOUT_MS = 60 * 1000;
+const IP_CLAIM_BAN_MS = 15 * 60 * 1000;
+const MAX_GLOBAL_CLAIM_FAILS = 30;
+const MAX_TRACKED_CLAIM_IPS = 500;
 const MAX_AUDIENCE_SOCKETS = 250;
 const MAX_MESSAGE_BYTES = 16384;
 const AUDIENCE_RATE_LIMIT_PER_SEC = 35;
@@ -88,27 +90,62 @@ const audienceMeta = new Map();
 const podiumSessions = new Map();
 /** @type {Map<string, { podId: string, payload: string, launchUrl: string, exp: number, claimExp: number }>} */
 const podiumClaims = new Map();
-const claimLock = { failCount: 0, lockedUntil: 0 };
+/** @type {Map<string, { failCount: number, windowStart: number, bannedUntil: number }>} */
+const claimLocksByIp = new Map();
+let globalClaimFails = 0;
+
+function getClientIp(req) {
+  const cf = String(req.headers['cf-connecting-ip'] || '').trim();
+  if (cf) return cf.slice(0, 64);
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  if (xff) return xff.slice(0, 64);
+  return String(req.socket?.remoteAddress || 'unknown').slice(0, 64);
+}
 
 function randomSixDigits() {
   return String(crypto.randomInt(0, 1000000)).padStart(6, '0');
 }
 
-function claimPodiumCode(code, { requireLaunchUrl = false } = {}) {
+function claimPodiumCode(code, { requireLaunchUrl = false, clientIp = 'unknown' } = {}) {
   const nowMs = Date.now();
-  if (claimLock.lockedUntil && nowMs < claimLock.lockedUntil) {
-    return { status: 429, ok: false, error: 'Too many failed attempts. Create a new code on your phone.' };
+  const ip = String(clientIp || 'unknown').trim().slice(0, 64) || 'unknown';
+  const curLock = claimLocksByIp.get(ip);
+  if (curLock && curLock.bannedUntil && nowMs < curLock.bannedUntil) {
+    return { status: 429, ok: false, error: 'Too many failed attempts from this IP. Try again later.' };
   }
   const entry = /^\d{6}$/.test(code) ? podiumClaims.get(code) : null;
   const pod = entry ? podiumSessions.get(entry.podId) : null;
   if (!entry || !pod || pod.closed || nowMs >= entry.claimExp * 1000 || nowMs >= entry.exp * 1000) {
     if (entry) podiumClaims.delete(code);
-    claimLock.failCount++;
-    if (claimLock.failCount >= MAX_CLAIM_FAILS) {
-      podiumClaims.clear();
-      claimLock.failCount = 0;
-      claimLock.lockedUntil = nowMs + CLAIM_LOCKOUT_MS;
-      return { status: 429, ok: false, error: 'Too many failed attempts. Pending codes cleared; create a new code on your phone.' };
+    const prev = (curLock && (!curLock.bannedUntil || nowMs < curLock.bannedUntil) && nowMs - curLock.windowStart < IP_CLAIM_BAN_MS)
+      ? curLock
+      : { failCount: 0, windowStart: nowMs, bannedUntil: 0 };
+    const nextFails = prev.failCount + 1;
+    const banned = nextFails >= MAX_CLAIM_FAILS;
+    if (claimLocksByIp.size >= MAX_TRACKED_CLAIM_IPS) {
+      for (const [k, rec] of claimLocksByIp.entries()) {
+        if ((!rec.bannedUntil || nowMs >= rec.bannedUntil) && nowMs - rec.windowStart >= IP_CLAIM_BAN_MS) claimLocksByIp.delete(k);
+      }
+      while (claimLocksByIp.size >= MAX_TRACKED_CLAIM_IPS) {
+        const oldest = claimLocksByIp.keys().next().value;
+        if (oldest === undefined) break;
+        claimLocksByIp.delete(oldest);
+      }
+    }
+    claimLocksByIp.set(ip, {
+      failCount: banned ? 0 : nextFails,
+      windowStart: prev.windowStart,
+      bannedUntil: banned ? nowMs + IP_CLAIM_BAN_MS : 0
+    });
+    if (podiumClaims.size > 0) {
+      globalClaimFails++;
+      if (globalClaimFails >= MAX_GLOBAL_CLAIM_FAILS) {
+        podiumClaims.clear();
+        globalClaimFails = 0;
+      }
+    }
+    if (banned) {
+      return { status: 429, ok: false, error: 'Too many failed attempts from this IP. Try again later.' };
     }
     return { status: 404, ok: false, error: 'Code expired, invalid, or already used.' };
   }
@@ -116,8 +153,8 @@ function claimPodiumCode(code, { requireLaunchUrl = false } = {}) {
     return { status: 400, ok: false, noDeckUrl: true, error: 'No deck URL was saved with this code. Open your deck, press R, and enter this 6-digit code there.' };
   }
   podiumClaims.delete(code);
-  claimLock.failCount = 0;
-  claimLock.lockedUntil = 0;
+  claimLocksByIp.delete(ip);
+  globalClaimFails = 0;
   return { status: 200, ok: true, podId: entry.podId, payload: entry.payload, launchUrl: entry.launchUrl, exp: entry.exp };
 }
 
@@ -773,8 +810,7 @@ const server = http.createServer(async (req, res) => {
       const launchUrl = deckBase ? `${deckBase}#live=${payload}` : '';
       const shortUrl = `${baseOrigin}/p/${code}`;
       podiumClaims.set(code, { podId, payload, launchUrl, exp, claimExp });
-      claimLock.failCount = 0;
-      claimLock.lockedUntil = 0;
+      globalClaimFails = 0;
       sendJson(res, 200, { ok: true, code, shortUrl, claimExp, podId, exp, payload, launchUrl });
       return;
     }
@@ -819,7 +855,7 @@ const server = http.createServer(async (req, res) => {
       res.end();
       return;
     }
-    const result = claimPodiumCode(shortCodeMatch[1], { requireLaunchUrl: true });
+    const result = claimPodiumCode(shortCodeMatch[1], { requireLaunchUrl: true, clientIp: getClientIp(req) });
     if (!result.ok) {
       res.writeHead(result.status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(result.error);
@@ -841,7 +877,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const code = String(body.code || '').replace(/\D+/g, '');
-    const result = claimPodiumCode(code, { requireLaunchUrl: false });
+    const result = claimPodiumCode(code, { requireLaunchUrl: false, clientIp: getClientIp(req) });
     if (!result.ok) {
       sendJson(res, result.status, { ok: false, error: result.error });
       return;

@@ -42,12 +42,15 @@ const DEFAULT_PODIUM_TTL_SEC = 4 * 60 * 60; // 4 hours
 const MAX_PODIUM_TTL_SEC = 6 * 60 * 60; // 6 hours
 const PODIUM_CLAIM_TTL_SEC = 5 * 60; // 5 minutes to type the 6-digit code
 const MAX_CLAIM_FAILS = 5;
-const CLAIM_LOCKOUT_MS = 60 * 1000;
+const IP_CLAIM_BAN_MS = 15 * 60 * 1000;
+const MAX_GLOBAL_CLAIM_FAILS = 30;
+const MAX_TRACKED_CLAIM_IPS = 500;
 const MAX_AUDIENCE_SOCKETS = 250;
 const MAX_MESSAGE_BYTES = 16384;
 const AUDIENCE_RATE_LIMIT_PER_SEC = 35;
 
-const edgeClaimFails = { start: 0, count: 0 };
+/** @type {Map<string, { failCount: number, windowStart: number, bannedUntil: number }>} */
+const edgeClaimByIp = new Map();
 
 function randomHex(byteLen) {
   const bytes = new Uint8Array(byteLen);
@@ -64,24 +67,60 @@ function randomSixDigits() {
   }
 }
 
-function isEdgeClaimRateLimited() {
-  const now = Date.now();
-  if (now - edgeClaimFails.start >= CLAIM_LOCKOUT_MS) {
-    edgeClaimFails.start = now;
-    edgeClaimFails.count = 0;
-    return false;
-  }
-  return edgeClaimFails.count >= MAX_CLAIM_FAILS;
+function getClientIp(request) {
+  const cfIp = (request.headers.get('CF-Connecting-IP') || '').trim();
+  if (cfIp) return cfIp.slice(0, 64);
+  const xff = (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim();
+  if (xff) return xff.slice(0, 64);
+  return 'unknown';
 }
 
-function noteEdgeClaimFail() {
-  const now = Date.now();
-  if (now - edgeClaimFails.start >= CLAIM_LOCKOUT_MS) {
-    edgeClaimFails.start = now;
-    edgeClaimFails.count = 1;
-  } else {
-    edgeClaimFails.count++;
+function pruneEdgeClaimMap(now) {
+  if (edgeClaimByIp.size < MAX_TRACKED_CLAIM_IPS) return;
+  for (const [ip, rec] of edgeClaimByIp.entries()) {
+    if ((!rec.bannedUntil || now >= rec.bannedUntil) && now - rec.windowStart >= IP_CLAIM_BAN_MS) {
+      edgeClaimByIp.delete(ip);
+    }
   }
+  while (edgeClaimByIp.size >= MAX_TRACKED_CLAIM_IPS) {
+    const oldest = edgeClaimByIp.keys().next().value;
+    if (oldest === undefined) break;
+    edgeClaimByIp.delete(oldest);
+  }
+}
+
+function isEdgeClaimRateLimited(ip) {
+  const now = Date.now();
+  const rec = edgeClaimByIp.get(ip);
+  if (!rec) return false;
+  if (rec.bannedUntil && now < rec.bannedUntil) return true;
+  if (rec.bannedUntil && now >= rec.bannedUntil) {
+    edgeClaimByIp.delete(ip);
+    return false;
+  }
+  if (now - rec.windowStart >= IP_CLAIM_BAN_MS) {
+    edgeClaimByIp.delete(ip);
+    return false;
+  }
+  return rec.failCount >= MAX_CLAIM_FAILS;
+}
+
+function noteEdgeClaimFail(ip, forceBan = false) {
+  const now = Date.now();
+  pruneEdgeClaimMap(now);
+  let rec = edgeClaimByIp.get(ip);
+  if (!rec || (rec.bannedUntil && now >= rec.bannedUntil) || now - rec.windowStart >= IP_CLAIM_BAN_MS) {
+    rec = { failCount: 0, windowStart: now, bannedUntil: 0 };
+  }
+  rec.failCount++;
+  if (forceBan || rec.failCount >= MAX_CLAIM_FAILS) {
+    rec.bannedUntil = now + IP_CLAIM_BAN_MS;
+  }
+  edgeClaimByIp.set(ip, rec);
+}
+
+function clearEdgeClaimIp(ip) {
+  edgeClaimByIp.delete(ip);
 }
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
@@ -364,7 +403,6 @@ export default {
           method: 'POST',
           body: JSON.stringify({ podId, exp, code, claimExp, payload, launchUrl })
         });
-        edgeClaimFails.count = 0;
 
         return jsonResponse({ ok: true, code, shortUrl, claimExp, podId, exp, payload, launchUrl }, 200, corsHeaders);
       }
@@ -398,27 +436,29 @@ export default {
       if (request.method !== 'GET') {
         return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
       }
-      if (isEdgeClaimRateLimited()) {
-        return new Response('Too many attempts. Try again later.', { status: 429, headers: { 'Cache-Control': 'no-store' } });
+      const clientIp = getClientIp(request);
+      if (isEdgeClaimRateLimited(clientIp)) {
+        return new Response('Too many failed attempts from this IP. Try again later.', { status: 429, headers: { 'Cache-Control': 'no-store' } });
       }
       const code = shortCodeMatch[1];
       const pkStub = env.ROOMS.get(env.ROOMS.idFromName(masterCreds.room));
       const claimRes = await pkStub.fetch('https://internal/ctrl/podium-claim', {
         method: 'POST',
-        body: JSON.stringify({ code, requireLaunchUrl: true })
+        body: JSON.stringify({ code, clientIp, requireLaunchUrl: true })
       });
       const claim = await claimRes.json();
       if (claimRes.status === 429) {
-        noteEdgeClaimFail();
-        return new Response('Too many attempts. Generate a new code on your phone.', { status: 429, headers: { 'Cache-Control': 'no-store' } });
+        noteEdgeClaimFail(clientIp, true);
+        return new Response(claim.error || 'Too many failed attempts from this IP. Try again later.', { status: 429, headers: { 'Cache-Control': 'no-store' } });
       }
       if (!claim.ok) {
-        noteEdgeClaimFail();
+        noteEdgeClaimFail(clientIp, false);
         return new Response(
           renderClaimErrorPage(claim.error || 'Code expired or already used. Create a new 6-digit code on your phone remote.'),
           { status: claim.noDeckUrl ? 400 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
         );
       }
+      clearEdgeClaimIp(clientIp);
       return new Response(null, {
         status: 302,
         headers: {
@@ -433,8 +473,9 @@ export default {
       if (!masterCreds) {
         return jsonResponse({ ok: false, error: 'Relay not configured' }, 503, corsHeaders);
       }
-      if (isEdgeClaimRateLimited()) {
-        return jsonResponse({ ok: false, error: 'Too many attempts. Try again later.' }, 429, corsHeaders);
+      const clientIp = getClientIp(request);
+      if (isEdgeClaimRateLimited(clientIp)) {
+        return jsonResponse({ ok: false, error: 'Too many failed attempts from this IP. Try again later.' }, 429, corsHeaders);
       }
       let body = {};
       try {
@@ -445,23 +486,24 @@ export default {
       }
       const code = String(body.code || '').replace(/\D+/g, '');
       if (!/^\d{6}$/.test(code)) {
-        noteEdgeClaimFail();
+        noteEdgeClaimFail(clientIp, false);
         return jsonResponse({ ok: false, error: 'Enter a 6-digit podium code' }, 400, corsHeaders);
       }
       const pkStub = env.ROOMS.get(env.ROOMS.idFromName(masterCreds.room));
       const claimRes = await pkStub.fetch('https://internal/ctrl/podium-claim', {
         method: 'POST',
-        body: JSON.stringify({ code, requireLaunchUrl: false })
+        body: JSON.stringify({ code, clientIp, requireLaunchUrl: false })
       });
       const claim = await claimRes.json();
       if (claimRes.status === 429) {
-        noteEdgeClaimFail();
-        return jsonResponse({ ok: false, error: claim.error || 'Too many attempts' }, 429, corsHeaders);
+        noteEdgeClaimFail(clientIp, true);
+        return jsonResponse({ ok: false, error: claim.error || 'Too many failed attempts from this IP. Try again later.' }, 429, corsHeaders);
       }
       if (!claim.ok) {
-        noteEdgeClaimFail();
+        noteEdgeClaimFail(clientIp, false);
         return jsonResponse({ ok: false, error: claim.error || 'Invalid or expired code' }, 404, corsHeaders);
       }
+      clearEdgeClaimIp(clientIp);
       return jsonResponse({
         ok: true,
         payload: claim.payload,
@@ -766,7 +808,7 @@ export class SlideRoom {
           claimExp: Number(body.claimExp) || Math.floor((nowMs + PODIUM_CLAIM_TTL_SEC * 1000) / 1000)
         };
         await this.ctx.storage.put('podiumClaims', claims);
-        await this.ctx.storage.put('claimLock', { failCount: 0, lockedUntil: 0 });
+        await this.ctx.storage.put('globalClaimFails', 0);
       }
       await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL_MS);
       return jsonResponse({ ok: true });
@@ -774,10 +816,21 @@ export class SlideRoom {
 
     if (path === '/ctrl/podium-claim') {
       const nowMs = Date.now();
-      const lock = (await this.ctx.storage.get('claimLock')) || { failCount: 0, lockedUntil: 0 };
-      if (lock.lockedUntil && nowMs < lock.lockedUntil) {
-        return jsonResponse({ ok: false, error: 'Too many failed attempts. Create a new code on your phone.' }, 429);
+      const clientIp = String(body.clientIp || 'unknown').trim().slice(0, 64) || 'unknown';
+      const ipLocks = (await this.ctx.storage.get('ipClaimLocks')) || {};
+      let locksDirty = false;
+      for (const [k, info] of Object.entries(ipLocks)) {
+        if (!info || ((info.bannedUntil && nowMs >= info.bannedUntil) && nowMs - (info.windowStart || 0) >= IP_CLAIM_BAN_MS)) {
+          delete ipLocks[k];
+          locksDirty = true;
+        }
       }
+      const curLock = ipLocks[clientIp];
+      if (curLock && curLock.bannedUntil && nowMs < curLock.bannedUntil) {
+        if (locksDirty) await this.ctx.storage.put('ipClaimLocks', ipLocks);
+        return jsonResponse({ ok: false, error: 'Too many failed attempts from this IP. Try again later.' }, 429);
+      }
+
       const code = String(body.code || '');
       const claims = (await this.ctx.storage.get('podiumClaims')) || {};
       const entry = /^\d{6}$/.test(code) ? claims[code] : null;
@@ -789,14 +842,36 @@ export class SlideRoom {
           delete claims[code];
           await this.ctx.storage.put('podiumClaims', claims);
         }
-        const nextFails = (lock.failCount || 0) + 1;
-        if (nextFails >= MAX_CLAIM_FAILS) {
-          // Wipe all unclaimed 6-digit codes on brute-force threshold
-          await this.ctx.storage.delete('podiumClaims');
-          await this.ctx.storage.put('claimLock', { failCount: 0, lockedUntil: nowMs + CLAIM_LOCKOUT_MS });
-          return jsonResponse({ ok: false, error: 'Too many failed attempts. Pending codes cleared; create a new code on your phone.' }, 429);
+        const prev = (curLock && (!curLock.bannedUntil || nowMs < curLock.bannedUntil) && nowMs - (curLock.windowStart || 0) < IP_CLAIM_BAN_MS)
+          ? curLock
+          : { failCount: 0, windowStart: nowMs, bannedUntil: 0 };
+        const nextFails = (prev.failCount || 0) + 1;
+        const banned = nextFails >= MAX_CLAIM_FAILS;
+        ipLocks[clientIp] = {
+          failCount: banned ? 0 : nextFails,
+          windowStart: prev.windowStart || nowMs,
+          bannedUntil: banned ? nowMs + IP_CLAIM_BAN_MS : 0
+        };
+        const keys = Object.keys(ipLocks);
+        if (keys.length > MAX_TRACKED_CLAIM_IPS) {
+          for (const k of keys.slice(0, keys.length - MAX_TRACKED_CLAIM_IPS)) delete ipLocks[k];
         }
-        await this.ctx.storage.put('claimLock', { failCount: nextFails, lockedUntil: 0 });
+        await this.ctx.storage.put('ipClaimLocks', ipLocks);
+
+        // Distributed botnet backstop: only wipe pending codes if many guesses accumulate across IPs while codes are active.
+        if (Object.keys(claims).length > 0) {
+          const nextGlobal = ((await this.ctx.storage.get('globalClaimFails')) || 0) + 1;
+          if (nextGlobal >= MAX_GLOBAL_CLAIM_FAILS) {
+            await this.ctx.storage.delete('podiumClaims');
+            await this.ctx.storage.put('globalClaimFails', 0);
+          } else {
+            await this.ctx.storage.put('globalClaimFails', nextGlobal);
+          }
+        }
+
+        if (banned) {
+          return jsonResponse({ ok: false, error: 'Too many failed attempts from this IP. Try again later.' }, 429);
+        }
         return jsonResponse({ ok: false, error: 'Code expired, invalid, or already used.' }, 404);
       }
 
@@ -808,10 +883,14 @@ export class SlideRoom {
         }, 400);
       }
 
-      // Single-use: burn code immediately on claim
+      // Single-use: burn code immediately on claim and clear this IP's fail counter
       delete claims[code];
-      await this.ctx.storage.put('podiumClaims', claims);
-      await this.ctx.storage.put('claimLock', { failCount: 0, lockedUntil: 0 });
+      delete ipLocks[clientIp];
+      await Promise.all([
+        this.ctx.storage.put('podiumClaims', claims),
+        this.ctx.storage.put('ipClaimLocks', ipLocks),
+        this.ctx.storage.put('globalClaimFails', 0)
+      ]);
       return jsonResponse({
         ok: true,
         podId: entry.podId,
