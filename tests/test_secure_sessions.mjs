@@ -574,3 +574,61 @@ test('remote.js parses cleanly, uses 6-digit PIN modal in publicMode, and keeps 
   assert.ok(src.includes('data-sr-m="pin"'));
   assert.ok(src.includes('function openPublicModal()'));
 });
+
+test('export.mjs upgrades embedded LiveAudience to phone-gated signed sessions in standalone mode too (and is idempotent)', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-aud-upgrade-'));
+  try {
+    const srcHtml = `<!DOCTYPE html><html><body><div id="slideStage"></div>
+<script src="/remote.js"></script>
+<script>
+const AUDIENCE_RELAY = 'https://old.example.workers.dev';
+function createHost({onChange = () => {}} = {}) {
+  const room = secret(8);
+  const token = secret(12);
+  url.search = new URLSearchParams({room, token, role: 'deck'});
+  connected.onclose = () => {
+    if (connected !== socket) return;
+    socket = null;
+    resetSteering();
+    reconnect();
+  };
+  if (Number.isInteger(message.remotes) && message.remotes !== phones) { phones = message.remotes; onChange(); }
+  function joinUrl() {
+    return status === 'connected' ? base + '/decks/join.html#r=' + room + '&t=' + token : '';
+  }
+  return {setActivity, setRelay, snapshot, publicState, joinUrl, close, submit};
+}
+async function connectTalkAudience() {
+  return;
+}
+function paintTalkJoin() {
+  const display = [link, status, activity?.kind, joinError, talkActivity].join('|');
+  let title = 'Join the audience';
+  let message = 'Connecting to the audience room…';
+}
+talkHost = LiveAudience.createHost({ onChange: audienceChanged });
+</script></body></html>`;
+    const inFile = path.join(tmpDir, 'deck.html');
+    const out1 = path.join(tmpDir, 'deck.standalone.html');
+    const out2 = path.join(tmpDir, 'deck.standalone2.html');
+    fs.writeFileSync(inFile, srcHtml, 'utf8');
+    execFileSync(process.execPath, [
+      path.join(ROOT, 'export.mjs'), inFile,
+      '--primary', 'https://relay.example.workers.dev', '--backup', '', '--key', TEST_KEY, '-o', out1
+    ]);
+    execFileSync(process.execPath, [
+      path.join(ROOT, 'export.mjs'), out1,
+      '--primary', 'https://relay.example.workers.dev', '--backup', '', '--key', TEST_KEY, '-o', out2
+    ]);
+    const h1 = fs.readFileSync(out1, 'utf8');
+    const h2 = fs.readFileSync(out2, 'utf8');
+    assert.ok(h1.includes("window.addEventListener('slides-remote:audience'"));
+    assert.ok(h1.includes('function setSession(sess)'));
+    assert.ok(h1.includes("const AUDIENCE_RELAY = '';"));
+    assert.equal(h2.match(/function applyPresenterAudienceSession/g)?.length, 1, 'Re-export must remain idempotent');
+    const scripts = [...h2.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    for (const code of scripts) new vm.Script(code);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

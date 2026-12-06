@@ -174,10 +174,18 @@ function upgradeEmbeddedAudienceForPublic(html) {
 
   // 3. Gate connectTalkAudience() and paintTalkJoin() on presenter audience sessions
   const connectTalkRe = /async function connectTalkAudience\(\) \{[\s\S]*?\n\}/;
-  if (connectTalkRe.test(out)) {
+  if (connectTalkRe.test(out) && !out.includes('function applyPresenterAudienceSession(')) {
     out = out.replace(
       connectTalkRe,
       `let presenterAudienceSession = null;\nfunction applyPresenterAudienceSession(sess) {\n  presenterAudienceSession = (sess && sess.active) ? sess : null;\n  if (talkHost?.setSession) {\n    talkHost.setSession(presenterAudienceSession);\n    refreshTalkActivity();\n  }\n}\nwindow.addEventListener('slides-remote:audience', (ev) => applyPresenterAudienceSession(ev.detail));\nasync function connectTalkAudience() {\n  const active = presenterAudienceSession || (typeof remote !== 'undefined' ? remote?.getAudienceSession?.() : null);\n  if (active && active.active) {\n    applyPresenterAudienceSession(active);\n    return;\n  }\n  // Never contact any remote relay in public reader mode unless an explicit local ?audience= override is given.\n  const params = new URLSearchParams(location.search);\n  const explicit = params.get('audience');\n  if (!explicit || checkingJoin || talkEndpoint || !talkActivity) return;\n  checkingJoin = true;\n  clearTimeout(retryJoin);\n  try {\n    const relay = new URL(explicit);\n    if (!['http:', 'https:'].includes(relay.protocol)) throw new Error('Invalid relay origin');\n    const res = await fetch(new URL('/decks/join.html', relay), {\n      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(6000)\n    });\n    if (!res.ok || !(await res.text()).includes('id="participant-ui"')) throw new Error('Audience page unavailable');\n    joinError = false;\n    talkEndpoint = relay.origin;\n    talkHost.setRelay(talkEndpoint);\n  } catch {\n    joinError = true;\n  } finally {\n    checkingJoin = false;\n    paintTalkJoin();\n  }\n}`
+    );
+  }
+
+  const paintDisplayRe = /const display = \[link, status, activity\?\.kind, joinError, talkActivity\]\.join\('\|'\);/;
+  if (paintDisplayRe.test(out)) {
+    out = out.replace(
+      paintDisplayRe,
+      `const display = [link, status, activity?.kind, joinError, talkActivity, Boolean(talkHost?.isLocked?.())].join('|');`
     );
   }
 
@@ -186,6 +194,14 @@ function upgradeEmbeddedAudienceForPublic(html) {
     out = out.replace(
       paintMsgRe,
       `const locked = Boolean(talkHost?.isLocked?.());\n  let title = locked ? 'Joining closed' : 'Live audience activity';\n  let message = locked ? 'Connected phones stay active on this slide.' : (status === 'connecting' ? 'Connecting to the audience room…' : 'QR opens when the presenter starts the audience session.');`
+    );
+  }
+
+  const hostCreateRe = /talkHost = LiveAudience\.createHost\(\{ onChange: audienceChanged \}\);/;
+  if (hostCreateRe.test(out) && !out.includes('const _initAud = presenterAudienceSession')) {
+    out = out.replace(
+      hostCreateRe,
+      `talkHost = LiveAudience.createHost({ onChange: audienceChanged });\nconst _initAud = presenterAudienceSession || (typeof remote !== 'undefined' ? remote?.getAudienceSession?.() : null);\nif (_initAud && _initAud.active) applyPresenterAudienceSession(_initAud);`
     );
   }
 
@@ -247,11 +263,11 @@ function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, p
     ? html.replace(REMOTE_TAG_RE, () => replacement)
     : html.replace(INLINED_REMOTE_RE, () => replacement);
 
-  let audienceUpgraded = false;
+  const audRes = upgradeEmbeddedAudienceForPublic(outputHtml);
+  outputHtml = audRes.html;
+  const audienceUpgraded = audRes.upgraded;
+
   if (publicMode) {
-    const res = upgradeEmbeddedAudienceForPublic(outputHtml);
-    outputHtml = res.html;
-    audienceUpgraded = res.upgraded;
     const leaks = assertNoPublicLeaks(outputHtml, { primaryRelay, backupRelay, presenterKey, allowedClaimRelay });
     if (leaks.length > 0) {
       throw new Error(`Refusing to write public export — detected private URL/secret leak(s): ${leaks.join('; ')}`);
@@ -264,7 +280,7 @@ function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, p
   const kb = (Buffer.byteLength(outputHtml, 'utf8') / 1024).toFixed(1);
   const note = publicMode
     ? ` [public GitHub Pages safe${allowedClaimRelay ? ', 6-digit Cloudflare claim' : ', offline-only'}${audienceUpgraded ? ', audience phone-gated' : ''}]`
-    : '';
+    : (audienceUpgraded ? ' [audience phone-gated]' : '');
   console.log(`${hasInlinedBlock ? 'Upgraded' : 'Exported'} ${path.relative(__dirname, outPath)} (${kb} KB)${note}`);
 }
 
