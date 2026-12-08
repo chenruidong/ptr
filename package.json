@@ -1,0 +1,50 @@
+{
+  "name": "@chenruidong/ptr",
+  "version": "0.1.0",
+  "description": "Phone To Remote (pointer): smartphone laser pointer, touch controller & live audience relay for HTML presentations",
+  "license": "MIT",
+  "type": "module",
+  "author": "Ruidong Chen",
+  "homepage": "https://github.com/chenruidong/ptr#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chenruidong/ptr.git"
+  },
+  "bugs": {
+    "url": "https://github.com/chenruidong/ptr/issues"
+  },
+  "keywords": [
+    "presentations",
+    "slides",
+    "remote",
+    "laser-pointer",
+    "cloudflare-workers",
+    "html",
+    "liv"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "ptr": "bin/ptr.mjs"
+  },
+  "files": [
+    "bin/ptr.mjs",
+    "config.mjs",
+    "export.mjs",
+    "pwa.mjs",
+    "remote.js",
+    "server.mjs",
+    "cloudflare-worker/worker.js",
+    "cloudflare-worker/join.html",
+    "cloudflare-worker/wrangler.toml",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

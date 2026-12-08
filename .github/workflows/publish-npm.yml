@@ -1,0 +1,65 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish package to npm (uncheck for test & pack dry run)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-pack:
+    name: Test & smoke-test npm tarball
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run test suite
+        run: npm test
+
+      - name: Pack & smoke-test installed CLI
+        run: |
+          TARBALL="$(npm pack --silent)"
+          npm install --global --prefix /tmp/ptr-smoke "./$TARBALL"
+          /tmp/ptr-smoke/bin/ptr --version
+          /tmp/ptr-smoke/bin/ptr key
+          /tmp/ptr-smoke/bin/ptr path remote.js
+
+  publish:
+    name: Publish @chenruidong/ptr to npm
+    needs: test-and-pack
+    if: github.event_name == 'release' || inputs.publish == true
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@chenruidong/ptr
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Verify npm supports OIDC Trusted Publishing
+        run: npm --version
+
+      - name: Publish to npm with provenance
+        run: npm publish --provenance --access public
