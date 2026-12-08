@@ -25,7 +25,18 @@
   </tr>
 </table>
 
-## Install (Homebrew)
+## Install
+
+### npm (macOS, Linux, Windows — no Xcode CLT needed)
+
+```bash
+npm install -g @chenruidong/ptr
+ptr --version
+```
+
+### Homebrew (macOS, Apple Silicon)
+
+Prebuilt bottles are published for Apple Silicon macOS (Intel Macs without Xcode CLT should use npm above):
 
 ```bash
 brew install chenruidong/tap/ptr
