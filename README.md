@@ -1,13 +1,35 @@
-# slides-remote
+# ptr — Phone To Remote (slides-remote)
 
-Turn your smartphone into a touch controller and laser pointer for **any** HTML presentation — with zero dependencies, zero cloud accounts, and **no software or Tailscale needed on the projector computer**.
+*Pronounced "pointer".* Turn your smartphone into a touch controller and laser pointer for **any** HTML presentation (including [Liv](https://github.com/chenruidong/liv)) — with zero dependencies, zero cloud accounts, and **no software or Tailscale needed on the projector computer**.
 
 ```
 [Any Projector PC Browser]  ──HTTPS/WSS──▶  [Your Tailnet Machine]  ◀──HTTPS/WSS──  [Your Phone]
-   (no Tailscale needed)                     node server.mjs +                       Touchpad laser,
+   (no Tailscale needed)                     ptr serve +                             Touchpad laser,
                                              tailscale funnel                        Prev/Next, notes,
                                                                                      & live demo sliders
 ```
+
+## Install (Homebrew)
+
+```bash
+brew install chenruidong/tap/ptr
+ptr --version
+```
+
+### CLI Quick Reference
+
+```bash
+ptr init --backup https://slides-remote.<you>.workers.dev   # saves ~/.config/ptr/config.json (+ generates key)
+ptr deploy --secret                                         # pushes PRESENTER_KEY & deploys Cloudflare Worker
+ptr setup                                                   # prints iPhone Home Screen App URL + one-time setup link
+ptr bookmark https://<you>.github.io/<repo>/                # prints private #live=... laptop bookmark
+ptr serve [dir|deck.html]                                   # runs local WebSocket relay (or: brew services start ptr)
+ptr export talk.html --public -o index.html                 # packs standalone or GitHub Pages-safe HTML
+ptr status                                                  # shows active relays, masked key, and derived room ID
+ptr path                                                    # prints installed remote.js path
+```
+
+Configuration is loaded automatically from environment variables, `./.env`, `~/.config/ptr/config.json` (or `~/.config/ptr/.env`), `~/.config/liv/remote.json`, and legacy repo-local `.env` — preserving full backward compatibility with existing `slides-remote` setups, deployed Cloudflare Workers, and saved iPhone Home Screen PWAs.
 
 ## Features
 - **Zero `npm install`, zero third-party cloud:** Pure Node.js (18+) HTTP + RFC-6455 WebSocket relay (`server.mjs`) and self-contained drop-in browser script (`remote.js`).
@@ -52,7 +74,7 @@ Run this on any always-on machine on your Tailnet (Mac mini, lab workstation, Li
 
 Drop any `.html` file into `decks/` and refresh `/` — `server.mjs` lists it automatically without restarting.
 
-To wire **any** HTML presentation (custom HTML, Reveal.js, Livedeck, etc.) into `slides-remote`, include `/remote.js` and call `SlideRemote.init(...)`:
+To wire **any** HTML presentation (custom HTML, Reveal.js, [Liv](https://github.com/chenruidong/liv), etc.) into `ptr` (`slides-remote`), include `/remote.js` and call `SlideRemote.init(...)`:
 
 ```html
 <script src="/remote.js"></script>
@@ -235,13 +257,17 @@ Want a single `.html` file you can copy to any podium PC (via USB, AirDrop, or G
 
 ```
 slides-remote/
+├── bin/
+│   └── ptr.mjs                 # `ptr` CLI (serve, init, key, setup, bookmark, export, deploy, status, path)
+├── config.mjs                  # Shared XDG/env config loader (~/.config/ptr/, ~/.config/liv/, .env)
 ├── server.mjs                  # Zero-dependency HTTP + WebSocket relay & deck server
-├── export.mjs                  # Single-file standalone HTML exporter (inlines remote.js + .env relays)
+├── export.mjs                  # Single-file standalone HTML exporter (inlines remote.js + relays)
 ├── pwa.mjs                     # Shared SHA-256 key derivation + iOS PWA manifest, icon & shell
 ├── remote.js                   # Reusable drop-in phone controller, persistent PWA, QR modal, auto-failover
 ├── .env.example                # Template for personal PRIMARY_RELAY / BACKUP_RELAY (copy to .env)
 ├── cloudflare-worker/
 │   ├── worker.js               # Free-tier Durable Object WebSocket backup relay + mobile UI
+│   ├── join.html               # Shared audience participant UI bundled into the Worker
 │   └── wrangler.toml           # Cloudflare Workers config (SQLite Durable Objects)
 ├── decks/
 │   ├── starter.html            # Minimal 4-slide template with phone slider demo

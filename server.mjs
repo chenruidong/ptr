@@ -36,31 +36,22 @@ import {
   verifyAudienceToken,
   verifyPodiumToken
 } from './pwa.mjs';
+import { loadPtrEnv } from './config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-function loadEnvFile(envPath) {
-  if (!fs.existsSync(envPath)) return;
-  for (const rawLine of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const eq = line.indexOf('=');
-    if (eq <= 0) continue;
-    const key = line.slice(0, eq).trim();
-    let val = line.slice(eq + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (!(key in process.env)) process.env[key] = val;
-  }
-}
-loadEnvFile(path.join(__dirname, '.env'));
+loadPtrEnv({ rootDir: __dirname });
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
-const DECKS_DIR = path.join(__dirname, 'decks');
+const DECKS_DIR = process.env.DECKS_DIR
+  ? path.resolve(process.cwd(), process.env.DECKS_DIR)
+  : path.join(__dirname, 'decks');
 const REMOTE_JS = path.join(__dirname, 'remote.js');
-const DEFAULT_DECK = process.env.DECK ? path.resolve(__dirname, process.env.DECK) : null;
+const DEFAULT_DECK = process.env.DECK
+  ? (fs.existsSync(path.resolve(process.cwd(), process.env.DECK))
+      ? path.resolve(process.cwd(), process.env.DECK)
+      : path.resolve(__dirname, process.env.DECK))
+  : null;
 const PRIMARY_RELAY = (process.env.PRIMARY_RELAY || '').trim().replace(/\/+$/, '');
 const BACKUP_RELAY = (process.env.BACKUP_RELAY || '').trim().replace(/\/+$/, '');
 const PRESENTER_KEY = (process.env.PRESENTER_KEY || '').trim();
@@ -1084,7 +1075,7 @@ server.on('upgrade', (req, socket) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  slides-remote relay listening at http://${HOST}:${PORT}`);
+  console.log(`\n  ptr (slides-remote) relay listening at http://${HOST}:${PORT}`);
   console.log(`  Decks directory: ${DECKS_DIR}`);
   console.log(`  Saved Remote PWA: http://${HOST}:${PORT}/app`);
   if (PRESENTER_CREDS) {

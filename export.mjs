@@ -23,29 +23,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deriveKeyCredentials, encodeLivePayload } from './pwa.mjs';
+import { loadPtrEnv } from './config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DECKS_DIR = path.join(__dirname, 'decks');
-const DIST_DIR = path.join(__dirname, 'dist');
+const BASE_DIR = process.env.PTR_CLI === '1' ? process.cwd() : __dirname;
+const DECKS_DIR = process.env.DECKS_DIR
+  ? path.resolve(process.cwd(), process.env.DECKS_DIR)
+  : path.join(BASE_DIR, 'decks');
+const DIST_DIR = process.env.DIST_DIR
+  ? path.resolve(process.cwd(), process.env.DIST_DIR)
+  : path.join(BASE_DIR, 'dist');
 const REMOTE_JS = path.join(__dirname, 'remote.js');
 const REMOTE_TAG_RE = /<script\b[^>]*\bsrc=["'](?:\.?\/)?remote\.js["'][^>]*>\s*<\/script>/i;
 const INLINED_REMOTE_RE = /<script\b[^>]*>\s*(?:window\.SLIDE_REMOTE_DEFAULTS\s*=\s*[^\n]*;\s*)?\/\*\*\s*\n\s*\*\s*remote\.js\b[\s\S]*?global\.SlideRemote\s*=\s*\{[\s\S]*?\}\s*;\s*\}\)\(window\);\s*<\/script>/;
-
-function loadEnvFile(envPath) {
-  if (!fs.existsSync(envPath)) return;
-  for (const rawLine of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const eq = line.indexOf('=');
-    if (eq <= 0) continue;
-    const key = line.slice(0, eq).trim();
-    let val = line.slice(eq + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (!(key in process.env)) process.env[key] = val;
-  }
-}
 
 function printHelp() {
   console.log(`Usage:
@@ -281,10 +271,10 @@ function exportDeck(deckPath, outPath, remoteJsSrc, primaryRelay, backupRelay, p
   const note = publicMode
     ? ` [public GitHub Pages safe${allowedClaimRelay ? ', 6-digit Cloudflare claim' : ', offline-only'}${audienceUpgraded ? ', audience phone-gated' : ''}]`
     : (audienceUpgraded ? ' [audience phone-gated]' : '');
-  console.log(`${hasInlinedBlock ? 'Upgraded' : 'Exported'} ${path.relative(__dirname, outPath)} (${kb} KB)${note}`);
+  console.log(`${hasInlinedBlock ? 'Upgraded' : 'Exported'} ${path.relative(BASE_DIR, outPath)} (${kb} KB)${note}`);
 }
 
-loadEnvFile(path.join(__dirname, '.env'));
+loadPtrEnv({ rootDir: __dirname });
 const args = parseArgs(process.argv.slice(2));
 if (args.help) {
   printHelp();
