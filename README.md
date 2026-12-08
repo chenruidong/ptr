@@ -1,13 +1,29 @@
 # ptr — Phone To Remote
 
-*Pronounced "pointer".* Turn your smartphone into a touch controller and laser pointer for **any** HTML presentation (including [Liv](https://github.com/chenruidong/liv)) — with zero dependencies, zero cloud accounts, and **no software or Tailscale needed on the projector computer**.
+*Pronounced "pointer".* Turn your smartphone into a touch controller, laser pointer, and live audience hub for **any** HTML presentation (including [liv](https://github.com/chenruidong/liv)) — powered by a free-tier Cloudflare Worker so **no software, login, or local setup is needed on the podium computer**.
 
 ```
-[Any Projector PC Browser]  ──HTTPS/WSS──▶  [Your Tailnet Machine]  ◀──HTTPS/WSS──  [Your Phone]
-   (no Tailscale needed)                     ptr serve +                             Touchpad laser,
-                                             tailscale funnel                        Prev/Next, notes,
-                                                                                     & live demo sliders
+[Any Podium PC Browser]  ──HTTPS/WSS──▶  [Cloudflare Worker]  ◀──HTTPS/WSS──  [Your Phone (/app)]
+   (no install or                         Free-tier Durable                    Touchpad laser,
+    login needed)                         Object relay                         Prev/Next, notes,
+                                                 ▲                             & audience controls
+                                                 │ HTTPS/WSS
+                                                 ▼
+                                          [Audience Phones (/j)]
+                                           Live polls, drawing,
+                                           & interactive slides
 ```
+
+<table>
+  <tr>
+    <td align="center"><img src="assets/presenter-ios.png" alt="iOS presenter controller screenshot" width="280" /></td>
+    <td align="center"><img src="assets/audience-poll.png" alt="Audience multiple-choice controller screenshot" width="280" /></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>iOS Presenter Controller (<code>/app</code>)</strong></td>
+    <td align="center"><strong>Audience Controller — Multiple Choice (<code>/j</code>)</strong></td>
+  </tr>
+</table>
 
 ## Install (Homebrew)
 
@@ -32,49 +48,90 @@ ptr path                                                    # prints installed r
 Configuration is loaded automatically from environment variables, `./.env`, `~/.config/ptr/config.json` (or `~/.config/ptr/.env`), `~/.config/liv/remote.json`, and legacy repo-local `.env` — preserving full backward compatibility with existing `slides-remote` setups, deployed Cloudflare Workers, and saved iPhone Home Screen PWAs.
 
 ## Features
-- **Zero `npm install`, zero third-party cloud:** Pure Node.js (18+) HTTP + RFC-6455 WebSocket relay (`server.mjs`) and self-contained drop-in browser script (`remote.js`).
-- **Touchpad laser pointer & spotlight ring:** Drag your thumb on a 16:9 dark touchpad on your phone to move a smooth red laser dot or orange spotlight ring directly on the projected slide (zero gyroscope drift).
-- **Presenter slide picker.** Tap the slide number on your phone to browse the deck. The projector jumps directly to the slide you choose.
-- **Synced speaker notes & talk timer:** Read your speaker notes and elapsed time on your phone while the projector stays uncluttered.
-- **Declarative live demo controls:** Interactive slides can expose custom toggle buttons, prompt chips, or sliders directly on your phone screen (see `decks/ai-presentations.html` Slides 23–26 and `decks/starter.html` Slide 3).
-- **Saved Phone App (Zero-QR Auto-Pairing):** Install `/app` to your iPhone Home Screen once with your persistent `PRESENTER_KEY`. Every future presentation sharing that key connects automatically — no QR code scanning on stage, with a 1-tap deck switcher if 2+ presentations are live at once.
-- **Built-in scannable QR code pairing (`R`):** Still available for ad-hoc talks or guest phones (pure-JS ISO/IEC 18004 QR generator — no external CDN). In persistent-key mode, pressing `R` keeps your key hidden from the projector.
-- **In-page Phone Simulator:** Press `R` → **Test Phone Simulator** to test pointer and controls on one screen before stepping on stage.
+- **Cloudflare Worker relay with zero podium setup:** Present from any locked-down podium browser over HTTPS/WSS without installing software, signing in on stage, or keeping a home machine awake.
+- **Touchpad laser pointer & spotlight ring:** Drag your thumb on a 16:9 dark touchpad on your phone to move a smooth red laser dot or orange spotlight ring directly on the projected slide with zero gyroscope drift.
+- **Saved iPhone app with zero-QR pairing & 6-digit podium codes:** Install `/app` to your iPhone Home Screen once to auto-pair with your talks or unlock any public deck on a podium PC with a single-use 6-digit code.
+- **Synced speaker notes, slide picker, timer & live controls:** Read speaker notes, track elapsed time, jump to any slide from the picker or grid, and trigger slide-specific interactive controls right from your phone.
+- **Phone-gated live audience participation:** Start, lock, and end ephemeral audience sessions from your phone so attendees can scan a QR code and vote in real-time multiple-choice polls or interactive activities over cellular or conference Wi-Fi.
 
 ---
 
-## Quick Start (Tailscale Funnel)
+## Quick Start (Cloudflare Worker)
 
-Run this on any always-on machine on your Tailnet (Mac mini, lab workstation, Linux box):
+Deploy the included free-tier Cloudflare Worker once (~1 minute) — it runs on Cloudflare's edge with SQLite Durable Objects and WebSocket Hibernation, so your podium computer never needs any software or local setup.
 
-1. **Start the relay server:**
+1. **Generate a persistent private key and save config:**
    ```bash
-   node server.mjs
+   ptr init --backup https://slides-remote.<your-subdomain>.workers.dev
    ```
-   *(Listens on `127.0.0.1:8787` by default. Set `PORT=8787` or `DECK=decks/ai-presentations.html` to customize.)*
+   *(Or from source without Homebrew: `cp .env.example .env`, run `node export.mjs --gen-key`, and paste `PRESENTER_KEY=srk_...` and `BACKUP_RELAY=...` into `.env`.)*
 
-2. **Expose it publicly with Tailscale Funnel:**
+2. **Deploy the Cloudflare Worker:**
    ```bash
-   tailscale funnel 8787
+   npx wrangler login
+   ptr deploy --secret
    ```
-   > **Port `443` already in use by `tailscale serve`?** Tailscale Funnel also supports `--https=8443` and `--https=10000`:
-   > ```bash
-   > tailscale funnel --https=10000 8787
-   > ```
+   *(Or manually from `cloudflare-worker/`: `npx wrangler secret put PRESENTER_KEY` and `npx wrangler deploy`.)*
 
-3. **Present from *any* computer** (even an unfamiliar podium PC not on Tailscale):
-   - Open your Funnel URL (e.g. `https://<your-machine>.<your-tailnet>.ts.net:10000/`).
-   - Pick a deck from `decks/` (try `ai-presentations.html` or `starter.html`).
-   - Press **`R`** before the talk starts and scan the QR code with your phone camera.
-   - Press **`F`** for fullscreen. Standard keyboard arrows (`←` / `→`) always stay active as a fallback.
+   Cloudflare prints a permanent HTTPS/WSS URL such as `https://slides-remote.<your-subdomain>.workers.dev`. If the URL differs from what you passed to `ptr init`, update it with `ptr init --backup <url>`.
+
+   > **Server-side protection:** Setting `PRESENTER_KEY` as a Worker secret puts the Worker in strict default-deny mode. Unauthorized or expired `/ws` and `/api/session/*` requests are rejected at the stateless Worker edge (`401`/`403`) before touching any Durable Object.
+
+3. **Install the saved iPhone app once (`/app`):**
+   - Open `https://slides-remote.<your-subdomain>.workers.dev/app` in Safari on your iPhone.
+   - Tap **Share → Add to Home Screen** to create a fullscreen **Slides Remote** app icon.
+   - Run `ptr setup` (or `node export.mjs --setup-link`) on your computer, copy the private setup link, open **Slides Remote** from your Home Screen, and tap **Paste from Clipboard** once.
+   *(iOS keeps Safari and Home Screen storage separate, so pasting once inside the installed app saves your key permanently.)*
+
+4. **Present from *any* podium computer:**
+   - Open your hosted or standalone HTML presentation on the podium PC (no software, no login, no local setup needed).
+   - Connect with a **6-digit podium code** (press **`R`** on the podium PC and enter the 6 digits from your phone app) or let your standalone export / private laptop bookmark auto-pair directly with your phone.
+   - Press **`F`** for fullscreen (or tap **Full** on your phone). Standard keyboard arrows (`←` / `→`) always stay active as a fallback.
+
+---
+
+## Hosting & Presenting Workflows
+
+### Public GitHub Pages Hosting + Phone-Gated Audience QR
+
+Publish a presentation publicly on GitHub Pages so anyone can browse it and use local interactive demos **without ever exposing or contacting your Cloudflare Worker**:
+
+1. **Export a public HTML file:**
+   ```bash
+   ptr export my-talk.html --public -o index.html
+   ```
+   `--public` sets `publicMode: true` (zero network/WebSocket requests for public readers), strips all presenter credentials, upgrades embedded audience decks to phone-gated mode, and wires `claimRelay` to your Cloudflare Worker so pressing **`R`** on a podium PC only asks for a 6-digit code. (Pass `--offline-only` to omit `claimRelay` too.)
+
+2. **Connect the projector on talk day:**
+   - **Any podium computer (6-digit code):** In the saved phone app, tap **Get 6-Digit Podium Code** while waiting for a projector, or **Audience → Create 6-Digit Podium Code** (single-use, valid 5 min, per-IP brute-force protection after 5 failed guesses). On the podium PC, open your public presentation, press **`R`**, and enter the **6 digits** — it connects straight to your phone remote and closes the dialog automatically. Revoke anytime via **Audience → End Podium Session**.
+   - **Your own laptop (private bookmark):** Generate once (`ptr bookmark https://<you>.github.io/<repo>/`) or inside **Audience → Own Laptop Bookmark**. The `#live=...` fragment carries only derived room credentials (never `PRESENTER_KEY`), is never sent to GitHub servers, and is immediately stripped from the address bar on load.
+
+3. **Control the audience QR from your phone remote (`Audience` menu):**
+   - **Start Audience QR:** Opens an ephemeral, HMAC-signed audience room on the Worker and displays the short `/j#r=...&t=...&e=...` QR code on the projector. Until started, no audience room exists and no QR code is shown.
+   - **Lock New Joins:** Once people in the room have scanned, block new joins while keeping already-connected phones active across all live slides.
+   - **End Audience Session** *(with 2-tap confirmation)*: Permanently closes the audience room, disconnects all audience phones cleanly (`4000`, stopping reconnect loops), and removes the QR from the screen. Sessions also auto-expire automatically.
+
+### Standalone Single-File Export
+
+To create a single self-contained `.html` file you can copy to any computer (via USB, AirDrop, or Google Drive) with `remote.js`, your Cloudflare Worker relay, and derived presenter channel credentials baked in — without committing personal URLs or secrets to Git:
+
+```bash
+ptr export my-talk.html
+```
+
+Open the exported `dist/my-talk.standalone.html` directly in any browser (`file://`) and open **Slides Remote** on your phone — it auto-pairs immediately. If two decks are open at once, a compact **2 live ▾** switcher lets you pick the right talk in one tap.
+
+### [liv](https://github.com/chenruidong/liv) Audience Participation
+
+The Worker serves the [liv](https://github.com/chenruidong/liv) audience page at `/j` on the same HTTPS origin as its WebSocket relay. A standalone [liv](https://github.com/chenruidong/liv) presentation can use the Worker as its relay, show a phone-gated audience QR, and receive multiple-choice votes, drawing strokes, or joystick input from phones on cellular. The audience scans once and follows the active slide while the presenter pairs separately through `/app` or `/remote`.
+
+`cloudflare-worker/join.html` contains the shared participant UI bundled by Wrangler as an HTML text module.
 
 ---
 
 ## Adding Your Own HTML Deck
 
-Drop any `.html` file into `decks/` and refresh `/` — `server.mjs` lists it automatically without restarting.
-
-To wire **any** HTML presentation (custom HTML, Reveal.js, [Liv](https://github.com/chenruidong/liv), etc.) into `ptr`, include `/remote.js` and call `SlideRemote.init(...)`:
+To wire **any** HTML presentation (custom HTML, Reveal.js, [liv](https://github.com/chenruidong/liv), etc.) into `ptr`, include `remote.js` (or bundle it with `ptr export my-talk.html`) and call `SlideRemote.init(...)`:
 
 ```html
 <script src="/remote.js"></script>
@@ -109,147 +166,30 @@ To wire **any** HTML presentation (custom HTML, Reveal.js, [Liv](https://github.
 </script>
 ```
 
-The picker uses `slideTitles` in presentation order. The first slide has navigation index `0`. Older exports that handle `goto` can use the updated phone remote with numbered choices. If your deck supports only Previous and Next, return `canGoto: false` from `getState()` to disable the picker.
+The picker uses `slideTitles` in presentation order, with index `0` as the first slide. If your deck supports only Previous and Next, return `canGoto: false` from `getState()` to disable the picker.
 
-See [`decks/starter.html`](decks/starter.html) for a complete ~90-line working example, or [`decks/ai-presentations.html`](decks/ai-presentations.html) for a full 26-slide talk that looks like a classic slide deck and reveals live interactive plots, Q&A prompt editing, real-time rule checking, and a 1-page handout generator at the end.
+You can also press **`R`** → **Test Phone Simulator** on any slide to test pointer and controls on one screen before stepping on stage.
 
 ---
 
-## Backup Relay: Cloudflare Worker (When Your Tailnet Machine Is Offline)
+## Workaround: Self-Hosted Tailscale Funnel (If Cloudflare Worker Is Unavailable)
 
-Want phone control to keep working even if your home/lab machine is asleep *and* you're presenting on a locked-down podium PC? Deploy the included free-tier Cloudflare Worker once (~1 minute):
+If Cloudflare Workers isn't available or you prefer a temporary self-hosted relay on a machine on your Tailnet, you can run the included zero-dependency Node.js (18+) relay (`server.mjs`) behind Tailscale Funnel:
 
-```bash
-cd cloudflare-worker
-npx wrangler login
-npx wrangler secret put PRESENTER_KEY   # paste your PRESENTER_KEY from .env (required — Worker fails closed without it)
-npx wrangler deploy
-```
-
-Cloudflare prints a permanent HTTPS/WSS URL such as `https://slides-remote.<your-subdomain>.workers.dev`.
-
-* **Server-side protection:** Setting `PRESENTER_KEY` as a Worker secret puts the Worker in strict default-deny mode. Unauthorized or expired `/ws` and `/api/session/*` requests are rejected at the stateless Worker edge (`401`/`403`) before touching any Durable Object.
-* **Automatic failover:** Press **`R`** in any deck, paste your `workers.dev` URL into **Backup Relay**, and click **Connect** (or pass `backupRelay: 'https://...'` in `SlideRemote.init`). If your Tailscale Funnel machine is unreachable, `remote.js` automatically fails over to the Cloudflare Worker and updates the QR code.
-* **Works with standalone HTML files too:** Open a local `.html` presentation (e.g., downloaded from Google Drive), press **`R`**, paste your `workers.dev` URL, and scan the QR code — the Worker serves the phone touch controller directly.
-
-### Secure Public GitHub Pages Hosting + Phone-Gated Audience QR
-
-To publish a presentation publicly on GitHub Pages so anyone can read it and use local interactive demos **without ever exposing or contacting your Cloudflare Worker**:
-
-1. **Export a public HTML file:**
+1. **Start the local relay server:**
    ```bash
-   node export.mjs decks/my-talk.html --public -o index.html
+   ptr serve [dir|deck.html]          # or: node server.mjs
    ```
-   `--public` sets `publicMode: true` (zero network/WebSocket requests for public readers), strips all presenter credentials and Tailnet URLs, upgrades embedded `LiveAudience` decks to phone-gated mode, and wires `claimRelay` to your Cloudflare Worker so pressing `R` on a podium PC only asks for a 6-digit code. (Pass `--offline-only` to omit `claimRelay` too.)
+   *(Listens on `127.0.0.1:8787` by default. Pass `-p 8787` or set `PORT=8787` / `DECK=/path/to/my-talk.html` to customize.)*
 
-2. **Connect the projector on talk day (two options, both supported):**
-   - **Any podium computer (6-digit code):** In the saved phone app, tap **Get 6-Digit Podium Code** while waiting for a projector, or **Audience → Create 6-Digit Podium Code** (single-use, valid 5 min, brute-force locked after 5 failed guesses). On the podium PC, open your public presentation, press **`R`**, type or paste the **6 digits** — it connects straight to your phone remote and closes the dialog automatically. Revoke anytime via **Audience → End Podium Session**.
-   - **Your own laptop (private bookmark):** Generate once from your Mac (`node export.mjs --presenter-bookmark https://<you>.github.io/<repo>/`) or inside **Audience → Own Laptop Bookmark**. The `#live=...` fragment carries only derived room credentials (never `PRESENTER_KEY`), is never sent to GitHub servers, and is immediately stripped from the address bar on load.
-
-3. **Control the audience QR from your phone remote (`Audience` menu):**
-   - **Start Audience QR:** Opens an ephemeral, HMAC-signed audience room on the Worker and displays the short `/j#r=...&t=...&e=...` QR code on the projector. Until started, no audience room exists and no QR code is shown.
-   - **Lock New Joins** *(inside the `Audience` menu)*: Once people in the room have scanned, block new joins while keeping already-connected phones active across all live slides.
-   - **End Audience Session** *(inside the `Audience` menu, with 2-tap confirmation)*: Permanently closes the audience room, disconnects all audience phones cleanly (`4000`, stopping reconnect loops), and removes the QR from the screen. Sessions also auto-expire automatically.
-
-### LiveDeck audience participation
-
-The Worker serves the LiveDeck phone page at `/decks/join.html` on the same HTTPS origin as its WebSocket relay.
-A standalone LiveDeck projector can use the Worker as its relay, show a public audience QR and receive votes
-or drawing strokes from phones on cellular. The audience scans once and follows the active slide.
-The presenter pairs separately through `/remote`.
-
-`cloudflare-worker/join.html` contains the participant UI shared with LiveDeck's `src/livedeck/web/join.html`.
-Keep the shared participant protocol and controls in sync when either changes. This repository also supplies
-the BOOST handout link in the outer join page. Wrangler bundles the join page as an HTML text module.
-
-### Browse the BOOST audience slides
-
-Open [the single-file reader](audience/export/index.html) in a browser. This synthetic preview follows
-the working talk's 26 numbered positions with a fictional example. On the start screen, choose **Browse**
-or **Search**. On any slide, **Ask about this slide** searches across the saved deck and links to
-supporting excerpts. **Copy question + slide context** copies the question and the displayed slide for
-manual use in another app. Previous, Next, left/right arrow keys and the slide picker support navigation.
-Append `#slide-12` to the filename or served URL to open slide 12 directly.
-
-To rehearse the audience entry point from an isolated checkout, run these commands from the repository root.
-
-```sh
-python3 audience/build.py --check
-HOST=127.0.0.1 PORT=8797 node server.mjs
-```
-
-Open [the local audience page](http://127.0.0.1:8797/decks/join.html?talk=mit-boost-2026) and select
-**Browse slides**. The link opens a separate tab. **Save HTML** on its start screen downloads the
-original reader for offline use. Stop the rehearsal with Ctrl+C.
-
-The talk's existing QR invitations identify a room. When the join page receives the talk's plot ballot
-or maze activity (including their results), it adds the fixed handout link for the rest of that tab's
-session. A talk that reuses the same activity identifiers and content can also match. The explicit
-`?talk=mit-boost-2026` invitation selects the reader before a room is connected. A local launcher that
-supplies its own `decks/join.html` continues to use that copy.
-
-The exporter reads only [the audience content](audience/content.json) and [the reader template](audience/reader.html.in).
-The build pins both reviewed inputs. It accepts plain text, approved public references, reviewed FAQ entries
-and figures encoded as labeled bar values. For a release, confirm the talk revision, review each slide's
-text and visual for audience distribution, and enter the approved material in the content file. Further
-figure types need an explicit renderer and visual review. Review and update the corresponding SHA-256 pins
-in [the builder](audience/build.py) when those inputs change. The preview contains no FAQ entries.
-
-```sh
-python3 audience/build.py
-python3 audience/build.py --check
-python3 tests/test_audience_export.py
-python3 tests/test_audience_browser.py
-```
-
-The build and package checks use standard-library Python on macOS or Linux. Browser tests use Node and
-Python Playwright with Chromium. Set `AUDIENCE_SCREENSHOTS` to a new directory for optional visual review
-sheets (requires Pillow). For an audience archive, run the following with a new destination. The ZIP
-contains a single `index.html`.
-
-```sh
-python3 audience/build.py --archive /tmp/boost-audience.zip
-python3 audience/build.py --check-archive /tmp/boost-audience.zip
-```
-
-### Saved iPhone Web App (Skip QR Pairing for All Future Talks)
-
-Instead of scanning a QR code before each talk, you can save the presenter remote to your iPhone Home Screen once and have all future presentations auto-pair via a shared private key:
-
-1. **Generate a persistent private key and add it to gitignored `.env`:**
+2. **Expose it publicly with Tailscale Funnel:**
    ```bash
-   node export.mjs --gen-key
-   # Add PRESENTER_KEY=srk_... to your local .env
+   tailscale funnel 8787
    ```
-2. **Deploy the Cloudflare Worker** (`cd cloudflare-worker && npx wrangler deploy`) so `/app` is always reachable over cellular or conference Wi-Fi.
-3. **Install once on iPhone:**
-   - Open `https://slides-remote.<your-subdomain>.workers.dev/app` in Safari.
-   - Tap **Share → Add to Home Screen** (creates a fullscreen **Slides Remote** app icon that never expires).
-   - Run `node export.mjs --setup-link` on your Mac, copy the private setup link, open **Slides Remote** from your Home Screen, and tap **Paste from Clipboard** once.
-   *(iOS keeps Safari and Home Screen storage separate, so pasting once inside the installed app saves your key permanently.)*
-4. **Present without touching a QR code:**
-   - Export any presentation with `node export.mjs decks/my-talk.html` (bakes in only derived channel credentials, never your raw `PRESENTER_KEY`) or serve via `node server.mjs`.
-   - Open the presentation on any podium PC and open **Slides Remote** on your phone — it auto-connects across both your Cloudflare and Tailnet relays. If you accidentally left another deck open on a second laptop, a compact **2 live ▾** switcher lets you pick the right talk in 1 tap.
-   - When exporting a deck to share publicly with attendees, pass `--public` (`node export.mjs decks/my-talk.html --public`) so the shared copy omits your presenter channel.
+   *(If port `443` is already in use by `tailscale serve`, use `--https=8443` or `--https=10000`, e.g. `tailscale funnel --https=10000 8787`.)*
 
-### Standalone Single-File Export (Works Without Tailscale or Any Server)
-
-Want a single `.html` file you can copy to any podium PC (via USB, AirDrop, or Google Drive) with **both** relays baked in — without committing your personal URLs to Git?
-
-1. **Configure your gitignored `.env` once:**
-   ```bash
-   cp .env.example .env
-   ```
-   Edit `.env` with your Tailscale Funnel `PRIMARY_RELAY` and Cloudflare `BACKUP_RELAY`. (`server.mjs` also reads `BACKUP_RELAY` from `.env` automatically.)
-
-2. **Export standalone `.html` file(s) into gitignored `dist/`:**
-   ```bash
-   node export.mjs                      # exports all decks/*.html to dist/*.standalone.html
-   node export.mjs decks/my-talk.html   # or export a single deck
-   ```
-
-3. **Open the exported `.standalone.html` directly in any browser (`file://`):**
-   It tries your Tailnet primary relay first, and if your Tailnet machine is offline or unreachable, it automatically fails over to your Cloudflare Worker within 5 seconds.
+3. **Point your config or `.env` at the Funnel URL:**
+   Run `ptr init --primary https://<your-machine>.<your-tailnet>.ts.net:10000` or set `PRIMARY_RELAY=...` in `.env` (or paste it into the **`R`** modal). If both `PRIMARY_RELAY` and `BACKUP_RELAY` are set, `remote.js` automatically fails over between them.
 
 ---
 
@@ -260,25 +200,21 @@ ptr/
 ├── bin/
 │   └── ptr.mjs                 # `ptr` CLI (serve, init, key, setup, bookmark, export, deploy, status, path)
 ├── config.mjs                  # Shared XDG/env config loader (~/.config/ptr/, ~/.config/liv/, .env)
-├── server.mjs                  # Zero-dependency HTTP + WebSocket relay & deck server
-├── export.mjs                  # Single-file standalone HTML exporter (inlines remote.js + relays)
-├── pwa.mjs                     # Shared SHA-256 key derivation + iOS PWA manifest, icon & shell
-├── remote.js                   # Reusable drop-in phone controller, persistent PWA, QR modal, auto-failover
-├── .env.example                # Template for personal PRIMARY_RELAY / BACKUP_RELAY (copy to .env)
 ├── cloudflare-worker/
-│   ├── worker.js               # Free-tier Durable Object WebSocket backup relay + mobile UI
-│   ├── join.html               # Shared audience participant UI bundled into the Worker
+│   ├── worker.js               # Default free-tier Durable Object WebSocket relay + mobile PWA
+│   ├── join.html               # Shared audience participation UI (/j)
 │   └── wrangler.toml           # Cloudflare Workers config (SQLite Durable Objects)
-├── decks/
-│   ├── starter.html            # Minimal 4-slide template with phone slider demo
-│   └── ai-presentations.html   # 26-slide interactive reveal talk showcase
+├── remote.js                   # Reusable drop-in phone controller, persistent PWA, QR/6-digit modal
+├── pwa.mjs                     # Shared SHA-256 key derivation + iOS PWA manifest, icon & shell
+├── export.mjs                  # Single-file & public GitHub Pages HTML exporter
+├── server.mjs                  # Optional zero-dependency Node.js HTTP + WebSocket relay (Tailscale Funnel workaround)
+├── .env.example                # Template for personal relay URLs and PRESENTER_KEY (copy to .env)
+├── assets/
+│   ├── presenter-ios.png       # Screenshot of the iOS presenter controller
+│   └── audience-poll.png       # Screenshot of the audience multiple-choice controller
 ├── LICENSE
 └── README.md
 ```
-
-## Talk-Day Tips
-- Disable phone Auto-Lock (or set to 5 min) during your talk; `remote.js` also requests Screen Wake Lock and auto-reconnects on wake.
-- Because `tailscale funnel` runs in the foreground without `--bg`, pressing `Ctrl+C` cleanly turns off the public Funnel endpoint when your talk ends.
 
 ## License
 MIT

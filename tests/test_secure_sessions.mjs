@@ -516,10 +516,16 @@ test('Live server.mjs strict mode: end-to-end Start / Vote / Lock / End Audience
 test('export.mjs --public sets claimRelay only (no keys/Tailnet) and --offline-only strips Worker URL too', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-pub-test-'));
   try {
+    const srcDeck = path.join(tmpDir, 'starter.html');
+    fs.writeFileSync(
+      srcDeck,
+      '<!DOCTYPE html><html><body><div id="slideStage"></div><script src="/remote.js"></script></body></html>',
+      'utf8'
+    );
     const outFile = path.join(tmpDir, 'starter.public.html');
     execFileSync(process.execPath, [
       path.join(ROOT, 'export.mjs'),
-      path.join(ROOT, 'decks/starter.html'),
+      srcDeck,
       '--public',
       '--primary', 'https://mybox.tailnet.ts.net:10000',
       '--backup', 'https://my-secret.example.workers.dev',
@@ -538,7 +544,7 @@ test('export.mjs --public sets claimRelay only (no keys/Tailnet) and --offline-o
     const offlineFile = path.join(tmpDir, 'starter.offline.html');
     execFileSync(process.execPath, [
       path.join(ROOT, 'export.mjs'),
-      path.join(ROOT, 'decks/starter.html'),
+      srcDeck,
       '--public', '--offline-only',
       '--primary', 'https://mybox.tailnet.ts.net:10000',
       '--backup', 'https://my-secret.example.workers.dev',
