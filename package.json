@@ -1,6 +1,6 @@
 {
   "name": "@chenruidong/ptr",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Phone To Remote (pointer): smartphone laser pointer, touch controller & live audience relay for HTML presentations",
   "license": "MIT",
   "type": "module",
