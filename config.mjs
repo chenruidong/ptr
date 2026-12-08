@@ -1,5 +1,5 @@
 /**
- * config.mjs — Shared configuration & environment loader for ptr (Phone To Remote / slides-remote).
+ * config.mjs — Shared configuration & environment loader for ptr (Phone To Remote).
  *
  * Resolution order (first non-absent wins, preserving explicit process.env values including ''):
  *   1. Existing process.env (PRIMARY_RELAY, BACKUP_RELAY, PRESENTER_KEY, PORT, HOST, DECK, DECKS_DIR, DIST_DIR)
@@ -168,7 +168,7 @@ export function loadPtrEnv({
     if (lJson) addSource('json', lJson);
   }
 
-  // 4. Legacy repo-local .env (e.g., ~/code/slides-remote/.env when run from outside repo)
+  // 4. Repo-local .env (e.g., ~/code/ptr/.env when run from outside the repo)
   if (includeLegacyRepoEnv && rootDir) {
     addSource('env', path.join(rootDir, '.env'));
   }

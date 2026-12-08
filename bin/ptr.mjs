@@ -2,7 +2,7 @@
 /**
  * ptr — Phone To Remote (pronounced "pointer").
  *
- * Unified CLI for the slides-remote relay server, Cloudflare Worker deployment,
+ * Unified CLI for the ptr relay server, Cloudflare Worker deployment,
  * persistent presenter key setup, GitHub Pages bookmarks, and standalone HTML export.
  */
 

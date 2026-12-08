@@ -1,4 +1,4 @@
-# ptr — Phone To Remote (slides-remote)
+# ptr — Phone To Remote
 
 *Pronounced "pointer".* Turn your smartphone into a touch controller and laser pointer for **any** HTML presentation (including [Liv](https://github.com/chenruidong/liv)) — with zero dependencies, zero cloud accounts, and **no software or Tailscale needed on the projector computer**.
 
@@ -74,7 +74,7 @@ Run this on any always-on machine on your Tailnet (Mac mini, lab workstation, Li
 
 Drop any `.html` file into `decks/` and refresh `/` — `server.mjs` lists it automatically without restarting.
 
-To wire **any** HTML presentation (custom HTML, Reveal.js, [Liv](https://github.com/chenruidong/liv), etc.) into `ptr` (`slides-remote`), include `/remote.js` and call `SlideRemote.init(...)`:
+To wire **any** HTML presentation (custom HTML, Reveal.js, [Liv](https://github.com/chenruidong/liv), etc.) into `ptr`, include `/remote.js` and call `SlideRemote.init(...)`:
 
 ```html
 <script src="/remote.js"></script>
@@ -256,7 +256,7 @@ Want a single `.html` file you can copy to any podium PC (via USB, AirDrop, or G
 ## Repository Structure
 
 ```
-slides-remote/
+ptr/
 ├── bin/
 │   └── ptr.mjs                 # `ptr` CLI (serve, init, key, setup, bookmark, export, deploy, status, path)
 ├── config.mjs                  # Shared XDG/env config loader (~/.config/ptr/, ~/.config/liv/, .env)

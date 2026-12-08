@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * slides-remote — Zero-dependency HTTP + RFC-6455 WebSocket relay server.
+ * ptr (Phone To Remote) — Zero-dependency HTTP + RFC-6455 WebSocket relay server.
  *
  * Serves any HTML deck in ./decks/, the drop-in /remote.js client, and a tiny
  * /remote mobile controller page, while relaying slide navigation, touchpad
@@ -603,7 +603,7 @@ function renderIndexPage() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>slides-remote — Decks</title>
+  <title>ptr — Decks</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8f7f4; color: #14213d; margin: 0; padding: 48px 20px; }
@@ -621,7 +621,7 @@ function renderIndexPage() {
 </head>
 <body>
   <div class="wrap">
-    <h1>slides-remote</h1>
+    <h1>ptr</h1>
     <p>Pick a deck below, then press <code>R</code> to pair your phone as a touch controller &amp; laser pointer.</p>
     <div class="grid">${items || '<p>No HTML decks found in <code>./decks/</code> yet.</p>'}</div>
     <div class="tip">Drop any new <code>.html</code> presentation into <code>decks/</code> and refresh — no server restart needed.</div>
@@ -1075,7 +1075,7 @@ server.on('upgrade', (req, socket) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  ptr (slides-remote) relay listening at http://${HOST}:${PORT}`);
+  console.log(`\n  ptr (Phone To Remote) relay listening at http://${HOST}:${PORT}`);
   console.log(`  Decks directory: ${DECKS_DIR}`);
   console.log(`  Saved Remote PWA: http://${HOST}:${PORT}/app`);
   if (PRESENTER_CREDS) {
