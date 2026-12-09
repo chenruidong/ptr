@@ -48,6 +48,13 @@
 .participant .p-swatch[aria-pressed="true"] {border-color:var(--swatch)}
 .participant .p-feedback {min-height:1.5em; margin:18px 0 0; font-size:.94rem}
 .participant .p-browse {display:inline-flex; align-items:center; min-height:44px; color:var(--accent); font-weight:700}
+.participant .p-end-links {display:grid; gap:10px; margin:20px 0 0}
+.participant .p-end-link {display:flex; flex-direction:column; gap:2px; min-height:52px; padding:12px 16px;
+  border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); text-decoration:none}
+.participant .p-end-link:hover {border-color:var(--accent)}
+.participant .p-end-link:focus-visible {border-color:var(--accent); outline:3px solid #445bbb; outline-offset:2px}
+.participant .p-end-link-label {font-weight:700; color:var(--accent)}
+.participant .p-end-link-url {font-size:.82rem; color:var(--muted); overflow-wrap:anywhere}
 .participant .p-keyhelp {display:none; font-size:.8rem}
 .participant .p-draw:focus-within .p-keyhelp {display:block}
 .participant[data-activity="joystick"] {
@@ -450,6 +457,68 @@
     try { socket.send(JSON.stringify(msg)); return true; } catch { return false; }
   }});
   const browse = document.getElementById('boost-browse').content.firstElementChild;
+  let endLinks = null;
+  function sanitizeEndLinks(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const label = typeof item.label === 'string' ? item.label.trim().slice(0, 120) : '';
+      const rawUrl = typeof item.url === 'string' ? item.url.trim() : '';
+      if (!label || !rawUrl) continue;
+      let parsed;
+      try { parsed = new URL(rawUrl); } catch { continue; }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      out.push({ label, url: parsed.href });
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+  function endLinksStorageKey() {
+    return room ? 'livedeck.audience.endLinks:' + room : '';
+  }
+  function saveCachedEndLinks(links) {
+    const key = endLinksStorageKey();
+    if (!key) return;
+    try { sessionStorage.setItem(key, JSON.stringify(links)); } catch { /* ignore */ }
+  }
+  function loadCachedEndLinks() {
+    const key = endLinksStorageKey();
+    if (!key) return null;
+    try {
+      const raw = sessionStorage.getItem(key);
+      return raw ? sanitizeEndLinks(JSON.parse(raw)) : null;
+    } catch { return null; }
+  }
+  function renderEndLinks(links) {
+    root.querySelector('.p-end-links')?.remove();
+    if (!links || !links.length) return;
+    const nav = document.createElement('nav');
+    nav.className = 'p-end-links';
+    nav.setAttribute('aria-label', 'Links from this talk');
+    for (const item of links) {
+      const a = document.createElement('a');
+      a.className = 'p-end-link';
+      a.href = item.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.referrerPolicy = 'no-referrer';
+      const labelEl = document.createElement('span');
+      labelEl.className = 'p-end-link-label';
+      labelEl.textContent = item.label;
+      const urlEl = document.createElement('span');
+      urlEl.className = 'p-end-link-url';
+      try {
+        const u = new URL(item.url);
+        urlEl.textContent = u.host + u.pathname.replace(/\/$/, '');
+      } catch {
+        urlEl.textContent = item.url;
+      }
+      a.append(labelEl, urlEl);
+      nav.append(a);
+    }
+    root.append(nav);
+  }
   // Existing talk invitations carry a room but no deck ID. Recognize the public
   // activity sent by slide 23 or 24, then keep the fixed link for this tab.
   function matchesBoostActivity(key, activity) {
@@ -473,6 +542,11 @@
     ui.setStatus(statusLabel, false);
     root.querySelector('.p-title').textContent = title;
     root.querySelector('.p-help').textContent = help;
+    const links = endLinks !== null ? endLinks : loadCachedEndLinks();
+    if (links && links.length) {
+      if (browse.isConnected) browse.remove();
+      renderEndLinks(links);
+    }
   }
   if (new URLSearchParams(location.search).get('talk') === 'mit-boost-2026') root.append(browse);
   if (!room || !token || !['http:','https:'].includes(location.protocol)) {
@@ -528,7 +602,13 @@
         if (!decks) receivedState = false;
       } else if (msg.type === 'state') {
         ui.render(msg); receivedState = true;
-        if (!browse.isConnected && matchesBoostActivity(msg.key, msg.activity)) root.append(browse);
+        if (Array.isArray(msg.endLinks)) {
+          endLinks = sanitizeEndLinks(msg.endLinks);
+          saveCachedEndLinks(endLinks);
+          if (browse.isConnected) browse.remove();
+        } else if (endLinks === null && !browse.isConnected && matchesBoostActivity(msg.key, msg.activity)) {
+          root.append(browse);
+        }
       } else if (msg.type === 'receipt') { ui.receipt(msg); return; }
       else return;
       const ready = decks > 0 && receivedState;
