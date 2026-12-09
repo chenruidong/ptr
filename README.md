@@ -50,7 +50,7 @@ ptr init --backup https://slides-remote.<you>.workers.dev   # saves ~/.config/pt
 ptr deploy --secret                                         # pushes PRESENTER_KEY & deploys Cloudflare Worker
 ptr setup                                                   # prints iPhone Home Screen App URL + one-time setup link
 ptr bookmark https://<you>.github.io/<repo>/                # prints private #live=... laptop bookmark
-ptr serve [dir|deck.html]                                   # runs local WebSocket relay (or: brew services start ptr)
+ptr serve [dir|slides.html]                                 # runs local WebSocket relay (or: brew services start ptr)
 ptr export talk.html --public -o index.html                 # packs standalone or GitHub Pages-safe HTML
 ptr status                                                  # shows active relays, masked key, and derived room ID
 ptr path                                                    # prints installed remote.js path
@@ -61,7 +61,7 @@ Configuration is loaded automatically from environment variables, `./.env`, `~/.
 ## Features
 - **Cloudflare Worker relay with zero podium setup:** Present from any locked-down podium browser over HTTPS/WSS without installing software, signing in on stage, or keeping a home machine awake.
 - **Touchpad laser pointer & spotlight ring:** Drag your thumb on a 16:9 dark touchpad on your phone to move a smooth red laser dot or orange spotlight ring directly on the projected slide with zero gyroscope drift.
-- **Saved iPhone app with zero-QR pairing & 6-digit podium codes:** Install `/app` to your iPhone Home Screen once to auto-pair with your talks or unlock any public deck on a podium PC with a single-use 6-digit code.
+- **Saved iPhone app with zero-QR pairing & 6-digit podium codes:** Install `/app` to your iPhone Home Screen once to auto-pair with your talks or unlock any public slides on a podium PC with a single-use 6-digit code.
 - **Synced speaker notes, slide picker, timer & live controls:** Read speaker notes, track elapsed time, jump to any slide from the picker or grid, and trigger slide-specific interactive controls right from your phone.
 - **Phone-gated live audience participation:** Start, lock, and end ephemeral audience sessions from your phone so attendees can scan a QR code and vote in real-time multiple-choice polls or interactive activities over cellular or conference Wi-Fi.
 
@@ -111,7 +111,7 @@ Publish a presentation publicly on GitHub Pages so anyone can browse it and use 
    ```bash
    ptr export my-talk.html --public -o index.html
    ```
-   `--public` sets `publicMode: true` (zero network/WebSocket requests for public readers), strips all presenter credentials, upgrades embedded audience decks to phone-gated mode, and wires `claimRelay` to your Cloudflare Worker so pressing **`R`** on a podium PC only asks for a 6-digit code. (Pass `--offline-only` to omit `claimRelay` too.)
+   `--public` sets `publicMode: true` (zero network/WebSocket requests for public readers), strips all presenter credentials, upgrades embedded audience slides to phone-gated mode, and wires `claimRelay` to your Cloudflare Worker so pressing **`R`** on a podium PC only asks for a 6-digit code. (Pass `--offline-only` to omit `claimRelay` too.)
 
 2. **Connect the projector on talk day:**
    - **Any podium computer (6-digit code):** In the saved phone app, tap **Get 6-Digit Podium Code** while waiting for a projector, or **Audience → Create 6-Digit Podium Code** (single-use, valid 5 min, per-IP brute-force protection after 5 failed guesses). On the podium PC, open your public presentation, press **`R`**, and enter the **6 digits** — it connects straight to your phone remote and closes the dialog automatically. Revoke anytime via **Audience → End Podium Session**.
@@ -130,7 +130,7 @@ To create a single self-contained `.html` file you can copy to any computer (via
 ptr export my-talk.html
 ```
 
-Open the exported `dist/my-talk.standalone.html` directly in any browser (`file://`) and open **Slides Remote** on your phone — it auto-pairs immediately. If two decks are open at once, a compact **2 live ▾** switcher lets you pick the right talk in one tap.
+Open the exported `dist/my-talk.standalone.html` directly in any browser (`file://`) and open **Slides Remote** on your phone — it auto-pairs immediately. If two sets of slides are open at once, a compact **2 live ▾** switcher lets you pick the right talk in one tap.
 
 ### [liv](https://github.com/chenruidong/liv) Audience Participation
 
@@ -140,7 +140,7 @@ The Worker serves the [liv](https://github.com/chenruidong/liv) audience page at
 
 ---
 
-## Adding Your Own HTML Deck
+## Adding Your Own HTML Slides
 
 To wire **any** HTML presentation (custom HTML, Reveal.js, [liv](https://github.com/chenruidong/liv), etc.) into `ptr`, include `remote.js` (or bundle it with `ptr export my-talk.html`) and call `SlideRemote.init(...)`:
 
@@ -177,7 +177,7 @@ To wire **any** HTML presentation (custom HTML, Reveal.js, [liv](https://github.
 </script>
 ```
 
-The picker uses `slideTitles` in presentation order, with index `0` as the first slide. If your deck supports only Previous and Next, return `canGoto: false` from `getState()` to disable the picker.
+The picker uses `slideTitles` in presentation order, with index `0` as the first slide. If your slides support only Previous and Next, return `canGoto: false` from `getState()` to disable the picker.
 
 You can also press **`R`** → **Test Phone Simulator** on any slide to test pointer and controls on one screen before stepping on stage.
 
@@ -189,7 +189,7 @@ If Cloudflare Workers isn't available or you prefer a temporary self-hosted rela
 
 1. **Start the local relay server:**
    ```bash
-   ptr serve [dir|deck.html]          # or: node server.mjs
+   ptr serve [dir|slides.html]        # or: node server.mjs
    ```
    *(Listens on `127.0.0.1:8787` by default. Pass `-p 8787` or set `PORT=8787` / `DECK=/path/to/my-talk.html` to customize.)*
 
