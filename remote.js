@@ -3844,6 +3844,11 @@
       if (modalEl) { closeModal(); return; }
       if (isPublicMode) { openPublicModal(); return; }
       const link = getPairingUrl();
+      const isWorkersOnly = (u1, u2) => {
+        const urls = [u1, u2].filter(isHttpUrl);
+        return urls.length > 0 && urls.every(u => /\.workers\.dev(?:\/|$)/i.test(u));
+      };
+      const protectedWorkerOnly = Boolean(persistentCreds && isWorkersOnly(relayBase, backupRelay));
       modalEl = document.createElement('div');
       modalEl.className = 'sr-modal-bg';
       modalEl.innerHTML = `
@@ -3851,7 +3856,7 @@
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2ddd3;padding-bottom:10px;margin-bottom:14px">
             <div>
               <div style="font-size:16px;font-weight:800">Phone Controller &amp; Laser Pointer</div>
-              <div data-sr-m="sub" style="font-size:12px;color:#5b6472;margin-top:2px">${podId ? '1-time podium session active — controlled by your phone remote.' : (isPersistent ? 'Persistent key active — open your saved Slides Remote app (no QR needed).' : (isPublicMode ? 'Public reader mode — paste a private podium link from your phone remote to present.' : 'Scan with your phone camera — no Tailscale needed on the projector PC.'))}</div>
+              <div data-sr-m="sub" style="font-size:12px;color:#5b6472;margin-top:2px">${podId ? '1-time podium session active — controlled by your phone remote.' : (isPersistent ? 'Persistent key active — open your saved Slides Remote app, or enter a 6-digit podium code.' : (protectedWorkerOnly ? 'Cloudflare Worker requires your saved Phone App or a 6-digit podium code (guest QR rooms are blocked).' : 'Scan with your phone camera — no Tailscale needed on the projector PC.'))}</div>
             </div>
             <button data-sr-m="close" class="sr-btn" style="background:#f1f5f9;color:#14213d">Esc</button>
           </div>
@@ -3861,6 +3866,15 @@
               <div data-sr-m="status" style="font-size:11px;text-align:center;color:#5b6472"></div>
             </div>
             <div style="display:flex;flex-direction:column;gap:9px;font-size:12px">
+              ${podId ? '' : `
+                <div>
+                  <div style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:3px">6-Digit Podium Code (from phone remote)</div>
+                  <form data-sr-m="pinForm" style="display:flex;gap:6px">
+                    <input data-sr-m="pin" type="text" inputmode="numeric" maxlength="2048" autocomplete="one-time-code" placeholder="000 000" aria-label="6-digit podium code" style="font-weight:700;letter-spacing:.14em;font-size:14px" />
+                    <button type="submit" data-sr-m="claimBtn" class="sr-btn" style="background:#14213d;color:#fff;white-space:nowrap">Use Code</button>
+                  </form>
+                </div>
+              `}
               <div>
                 <div style="font-size:11px;font-weight:700;color:#5b6472;margin-bottom:3px">${isPublicMode ? 'Podium Link / Primary Relay' : 'Primary Relay (Tailscale Funnel)'}</div>
                 <input data-sr-m="relay" value="${esc(relayBase)}" placeholder="${isPublicMode ? 'Paste #live=... podium link or relay URL' : 'https://machine.tailnet.ts.net:10000'}" />
@@ -3881,14 +3895,97 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:2px">
                 <button data-sr-m="sim" class="sr-btn" style="background:#b34712;color:#fff">📱 Test Phone Simulator</button>
-                <button data-sr-m="regen" class="sr-btn" style="background:#f1f5f9;color:#475569">${isPersistent ? 'Temporary Guest QR' : 'New PIN'}</button>
-                ${(!isPersistent && persistentCreds) ? `<button data-sr-m="backPersist" class="sr-btn" style="background:#e0f2fe;color:#0369a1">Use Persistent Key</button>` : ''}
+                ${protectedWorkerOnly && isPersistent ? '' : `<button data-sr-m="regen" class="sr-btn" style="background:#f1f5f9;color:#475569">${isPersistent ? 'Temporary Guest QR' : 'New PIN'}</button>`}
+                ${podId ? `<button data-sr-m="disconnectPod" class="sr-btn" style="background:#fee2e2;color:#991b1b">End Podium</button>` : ''}
+                ${((!isPersistent || podId) && persistentCreds) ? `<button data-sr-m="backPersist" class="sr-btn" style="background:#e0f2fe;color:#0369a1">Use Persistent Key</button>` : ''}
               </div>
             </div>
           </div>
         </div>`;
       modalEl.addEventListener('click', e => { if (e.target === modalEl) closeModal(); });
       modalEl.querySelector('[data-sr-m="close"]').onclick = closeModal;
+
+      function pickClaimOrigin(rawA, rawB) {
+        if (claimRelay) return claimRelay;
+        const candidates = [rawB, rawA, backupRelay, relayBase, getActiveBase()]
+          .map(u => normalizeRelayUrl(u))
+          .filter(isHttpUrl);
+        return candidates.find(u => /\.workers\.dev(?:\/|$)/i.test(u)) || candidates[0] || '';
+      }
+
+      async function claimPodiumCode(originUrl, digits, btnEl) {
+        const currentModal = modalEl;
+        const statusEl = currentModal?.querySelector('[data-sr-m="status"]');
+        if (!originUrl) {
+          if (statusEl) statusEl.innerHTML = '<span style="color:#b34712">Enter a Relay URL first.</span>';
+          return false;
+        }
+        if (!/^\d{6}$/.test(digits)) {
+          if (statusEl) statusEl.innerHTML = '<span style="color:#b34712">Enter all 6 digits from your phone remote.</span>';
+          return false;
+        }
+        if (btnEl) btnEl.disabled = true;
+        if (statusEl) statusEl.innerHTML = '<span style="color:#5b6472">Claiming 6-digit code…</span>';
+        try {
+          const res = await fetch(originUrl + '/api/podium/claim', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: digits }),
+            cache: 'no-store'
+          });
+          let data = {};
+          try { data = await res.json(); } catch {}
+          if (!res.ok || !data.ok || !data.payload) throw new Error(data.error || 'Invalid or expired code');
+          if (modalEl !== currentModal) return false;
+          if (applyLiveLink(data.payload)) {
+            closeModal();
+            openModal();
+            return true;
+          }
+          throw new Error('Could not apply podium session');
+        } catch (err) {
+          if (btnEl) btnEl.disabled = false;
+          if (statusEl) statusEl.innerHTML = `<span style="color:#b34712">${esc(err.message || 'Could not claim code')}</span>`;
+          return false;
+        }
+      }
+
+      const pinInput = modalEl.querySelector('[data-sr-m="pin"]');
+      const pinForm = modalEl.querySelector('[data-sr-m="pinForm"]');
+      const claimBtn = modalEl.querySelector('[data-sr-m="claimBtn"]');
+      if (pinInput && pinForm) {
+        const submitPin = () => {
+          const raw = pinInput.value.trim();
+          if (raw.includes('#live=') && applyLiveLink(raw)) { closeModal(); openModal(); return; }
+          const withProto = /^[a-z0-9.-]+\.[a-z]{2,}\/p\/\d{6}\/?$/i.test(raw) ? ('https://' + raw) : raw;
+          const linkMatch = /^(?:(https?:\/\/[^/\s]+))?\/p\/(\d{6})\/?$/i.exec(withProto);
+          const digits = linkMatch ? linkMatch[2] : raw.replace(/\D+/g, '');
+          const rawRelay = modalEl?.querySelector('[data-sr-m="relay"]')?.value.trim() || '';
+          const rawBackup = modalEl?.querySelector('[data-sr-m="backup"]')?.value.trim() || '';
+          const targetOrigin = (linkMatch && linkMatch[1]) ? linkMatch[1].replace(/\/+$/, '') : pickClaimOrigin(rawRelay, rawBackup);
+          claimPodiumCode(targetOrigin, digits, claimBtn);
+        };
+        pinInput.addEventListener('input', () => {
+          const raw = pinInput.value.trim();
+          if (raw.includes('#live=') && applyLiveLink(raw)) { closeModal(); openModal(); return; }
+          const withProto = /^[a-z0-9.-]+\.[a-z]{2,}\/p\/\d{6}\/?$/i.test(raw) ? ('https://' + raw) : raw;
+          const linkMatch = /^(?:(https?:\/\/[^/\s]+))?\/p\/(\d{6})\/?$/i.exec(withProto);
+          const digits = linkMatch ? linkMatch[2] : raw.replace(/\s/g, '');
+          if (!/^\d{0,6}$/.test(digits)) return;
+          pinInput.value = digits.length > 3 ? digits.slice(0, 3) + ' ' + digits.slice(3) : digits;
+          if (digits.length === 6) {
+            const rawRelay = modalEl?.querySelector('[data-sr-m="relay"]')?.value.trim() || '';
+            const rawBackup = modalEl?.querySelector('[data-sr-m="backup"]')?.value.trim() || '';
+            const targetOrigin = (linkMatch && linkMatch[1]) ? linkMatch[1].replace(/\/+$/, '') : pickClaimOrigin(rawRelay, rawBackup);
+            claimPodiumCode(targetOrigin, digits, claimBtn);
+          }
+        });
+        pinForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          submitPin();
+        });
+      }
+
       modalEl.querySelector('[data-sr-m="connect"]').onclick = async () => {
         const rawRelay = modalEl.querySelector('[data-sr-m="relay"]').value.trim();
         const rawBackup = modalEl.querySelector('[data-sr-m="backup"]').value.trim();
@@ -3911,26 +4008,8 @@
           else if (/^\d{6}$/.test(digitsB) && isHttpUrl(rawRelay)) { claimCode = digitsB; claimOrigin = rawRelay.replace(/\/+$/, ''); }
         }
         if (claimOrigin && claimCode) {
-          const statusEl = modalEl?.querySelector('[data-sr-m="status"]');
-          if (statusEl) statusEl.innerHTML = '<span style="color:#5b6472">Claiming 6-digit code…</span>';
-          try {
-            const res = await fetch(claimOrigin + '/api/podium/claim', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ code: claimCode }),
-              cache: 'no-store'
-            });
-            const data = await res.json();
-            if (!res.ok || !data.ok || !data.payload) throw new Error(data.error || 'Invalid or expired code');
-            if (applyLiveLink(data.payload)) {
-              closeModal();
-              openModal();
-              return;
-            }
-          } catch (err) {
-            if (statusEl) statusEl.innerHTML = `<span style="color:#b34712">${esc(err.message || 'Could not claim code')}</span>`;
-            return;
-          }
+          await claimPodiumCode(claimOrigin, claimCode, null);
+          return;
         }
         liveSession = null;
         safeRemove('sessionStorage', 'sr_live_session');
@@ -3953,7 +4032,7 @@
         setTimeout(() => { e.target.textContent = 'Copy'; }, 1200);
       };
       modalEl.querySelector('[data-sr-m="sim"]').onclick = () => { closeModal(); openSimulator(); };
-      modalEl.querySelector('[data-sr-m="regen"]').onclick = () => {
+      modalEl.querySelector('[data-sr-m="regen"]')?.addEventListener('click', () => {
         useTempSession = true;
         safeSet('sessionStorage', 'sr_temp_mode', '1');
         room = randId(6);
@@ -3964,16 +4043,28 @@
         connect(false);
         closeModal();
         openModal();
-      };
+      });
+      modalEl.querySelector('[data-sr-m="disconnectPod"]')?.addEventListener('click', () => {
+        disconnectLiveSession();
+        closeModal();
+        openModal();
+      });
       modalEl.querySelector('[data-sr-m="backPersist"]')?.addEventListener('click', () => {
+        liveSession = null;
+        safeRemove('sessionStorage', 'sr_live_session');
         useTempSession = false;
         safeRemove('sessionStorage', 'sr_temp_mode');
+        if (!relayBase) relayBase = params.get('relay') || safeGet('localStorage', 'sr_relay_base') || opts.relayBase || defaults.relayBase || '';
+        if (!backupRelay) backupRelay = params.get('backup') || safeGet('localStorage', 'sr_backup_relay') || opts.backupRelay || defaults.backupRelay || '';
         resolveCredentials();
         connect(false);
         closeModal();
         openModal();
       });
       document.body.appendChild(modalEl);
+      if (pinInput && !remoteCount) {
+        setTimeout(() => pinInput.focus?.(), 20);
+      }
       const initStatus = !getActiveBase()
         ? 'local'
         : (ws && ws.readyState === WebSocket.OPEN
