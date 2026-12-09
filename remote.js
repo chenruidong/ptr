@@ -648,6 +648,7 @@
         </div>
         <button type="button" class="sr-dark-btn primary" data-sr="getPodium" style="padding:9px 12px;font-size:13px">Get 6-Digit Podium Code</button>
         <output data-sr="waitingCode" aria-live="polite" style="display:none;text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:28px;font-weight:800;letter-spacing:.18em;color:#f8fafc;font-variant-numeric:tabular-nums"></output>
+        <small data-sr="waitingRelay" style="display:none;text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:#94a3b8;word-break:break-all;user-select:all"></small>
       </section>` : ''}
 
       <div class="sr-view-bar${onOpenSessionMenu ? ' has-session' : ''}">
@@ -1524,6 +1525,7 @@
       const waitingCard = rootEl.querySelector('[data-sr="waitingPodium"]');
       const waitingButton = rootEl.querySelector('[data-sr="getPodium"]');
       const waitingOutput = rootEl.querySelector('[data-sr="waitingCode"]');
+      const waitingRelay = rootEl.querySelector('[data-sr="waitingRelay"]');
       const waitingHint = rootEl.querySelector('[data-sr="waitingHint"]');
       const resumeKey = 'sr_pwa_preview';
       let resumePreview = null, savedPreview = '', hasConnectedDeck = false;
@@ -1564,6 +1566,7 @@
           lastPodiumCode = '';
           codeDeadline = 0;
           if (waitingOutput) { waitingOutput.textContent = ''; waitingOutput.style.display = 'none'; }
+          if (waitingRelay) { waitingRelay.textContent = ''; waitingRelay.style.display = 'none'; }
           waitingHint.textContent = 'Press R on projector';
           clearInterval(codeTick);
           codeTick = null;
@@ -1582,6 +1585,11 @@
           waitingOutput.textContent = lastPodiumCode.replace(/^(\d{3})(\d{3})$/, '$1 $2');
           waitingOutput.style.display = lastPodiumCode ? 'block' : 'none';
         }
+        if (waitingRelay) {
+          const relayUrl = normalizeRelayUrl(data.relay || healthyApiRelay || '');
+          waitingRelay.textContent = relayUrl;
+          waitingRelay.style.display = (lastPodiumCode && relayUrl) ? 'block' : 'none';
+        }
         clearTimeout(codeExpiry);
         clearInterval(codeTick);
         updateWaitingCountdown();
@@ -1599,6 +1607,7 @@
             waitingOutput.textContent = err.message || 'Try again';
             waitingOutput.style.display = 'block';
           }
+          if (waitingRelay) { waitingRelay.textContent = ''; waitingRelay.style.display = 'none'; }
         }
         finally { waitingButton.disabled = false; }
       });
