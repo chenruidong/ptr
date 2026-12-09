@@ -591,6 +591,11 @@ test('remote.js parses cleanly, uses 6-digit PIN modal in publicMode, and keeps 
   assert.ok(src.includes('data-sr-sess="copyBookmark"'));
   assert.ok(src.includes('data-sr-m="pin"'));
   assert.ok(src.includes('function openPublicModal()'));
+  // Standard (non-public) R modal also offers direct 6-digit podium code entry and avoids broken Worker guest QR
+  const openModalSrc = src.slice(src.indexOf('function openModal()'), src.indexOf('function refreshModal()'));
+  assert.ok(openModalSrc.includes('data-sr-m="pin"'), 'openModal must include 6-digit podium code input');
+  assert.ok(openModalSrc.includes('/api/podium/claim'), 'openModal must claim 6-digit podium codes');
+  assert.ok(openModalSrc.includes('protectedWorkerOnly'), 'openModal must hide broken Guest QR on protected workers.dev-only relays');
 });
 
 test('export.mjs upgrades embedded LiveAudience to phone-gated signed sessions in standalone mode too (and is idempotent)', () => {
